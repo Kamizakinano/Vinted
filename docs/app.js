@@ -1,6 +1,6 @@
 "use strict";
 // Vendite (web app): dati salvati in questo browser, backup in un file.
-const VERSIONE = "2.10";
+const VERSIONE = "2.11";
 const CHIAVE = "vendite-dati", OPZ = "vendite-opzioni";
 const STATI = [
   { nome: "In libreria", plur: "In libreria", col: "var(--grey)", btn: "Venduto" },
@@ -17,7 +17,7 @@ const dataBreve = iso => iso ? new Date(iso).toLocaleDateString("it-IT", { day: 
 
 // ---------- Dati ----------
 let articoli = [];
-let opz = { siti: "Vinted, Subito, eBay", obiettivo: 150, comm: 0, ricorda: 7, ultimoBackup: null, cambiDopoBackup: 0 };
+let opz = { account1: "", account2: "", ultimoAccount: "", siti: "Vinted, Subito, eBay", obiettivo: 150, comm: 0, ricorda: 7, ultimoBackup: null, cambiDopoBackup: 0 };
 try { articoli = JSON.parse(localStorage.getItem(CHIAVE)) || []; } catch { articoli = []; }
 try { Object.assign(opz, JSON.parse(localStorage.getItem(OPZ)) || {}); } catch {}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
@@ -58,6 +58,30 @@ function salva(cambiati = [], eliminati = []) {
   disegna();
 }
 function salvaOpz() { localStorage.setItem(OPZ, JSON.stringify(opz)); }
+// Account Vinted: i nomi li scrive l'utente in Altro. filtroAcc: "" tutti, "-" senza account, oppure il nome.
+const accounts = () => [opz.account1, opz.account2].map(x => (x || "").trim()).filter(Boolean);
+let filtroAcc = "";
+const delAcc = (a, f = filtroAcc) => !f || (f === "-" ? !a.account || !accounts().includes(a.account) : a.account === f);
+// Esegue fn vedendo solo gli articoli dell'account scelto (per Conti e Statistiche).
+function conFiltro(fn) { const tutti = articoli; articoli = tutti.filter(a => delAcc(a)); try { return fn(); } finally { articoli = tutti; } }
+const filtroAccHTML = () => accounts().length ? `<div class="seg" style="margin-bottom:10px">${[["", "Tutti"], ...accounts().map(n => [n, n])].map(([v, t]) => `<button data-acc="${esc(v)}" class="${filtroAcc === v ? "on" : ""}" style="${filtroAcc === v ? "background:var(--ink);color:#fff" : ""}">${esc(t)}</button>`).join("")}</div>` : "";
+function riquadriAccount() {
+  const nomi = accounts(); if (!nomi.length) return "";
+  const oggi = new Date(), col = ["var(--ink)", "var(--p)", "var(--grey)"];
+  const voci = [...nomi, "-"].map((n, i) => {
+    const l = articoli.filter(a => venduto(a) && delAcc(a, n));
+    if (n === "-" && !l.length) return "";
+    const mese = l.filter(a => stessoMese(a.dataVendita || a.creato, oggi));
+    const on = filtroAcc === n;
+    return `<button class="box" data-accbox="${esc(n)}" style="flex:1;min-width:0;text-align:left;padding:10px 12px;border-top:4px solid ${col[Math.min(i, 2)]};${on ? "outline:2px solid var(--ink)" : ""}">
+      <b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n === "-" ? "Da segnare" : esc(n)}</b>
+      ${n === "-" ? `<small style="color:var(--sub);display:block;margin-top:4px">${l.length} ${l.length === 1 ? "vendita" : "vendite"} senza account</small><small style="color:var(--b);font-weight:700">Mostra ›</small></button>` : `<small style="color:var(--sub);display:block">${mese.length} ${mese.length === 1 ? "venduto" : "venduti"} a ${oggi.toLocaleDateString("it-IT", { month: "long" })}</small>
+      <b style="display:block;font-size:17px">${eur(mese.reduce((s, a) => s + (a.prezzo || 0), 0))}</b>
+      <small style="color:var(--g);font-weight:700;display:block">+${eur(mese.reduce((s, a) => s + guadagno(a), 0))}</small>
+      <small style="color:var(--sub)">${l.filter(a => a.stato === 1).length} da spedire</small></button>`}`;
+  }).join("");
+  return `<div class="lab">Account Vinted${filtroAcc ? ` · <a href="#" data-acc="" style="color:var(--b)">mostra tutti</a>` : ""}</div><div style="display:flex;gap:8px;margin-bottom:6px">${voci}</div>`;
+}
 const siti = () => opz.siti.split(",").map(s => s.trim()).filter(Boolean);
 const guadagno = a => (a.prezzo || 0) - (a.costo || 0) - (a.commissioni || 0);
 const venduto = a => a.stato > 0;
@@ -137,7 +161,8 @@ function conti(p, oggi = new Date()) {
     commissioni: somma(vendute, a => a.commissioni || 0),
   };
 }
-function disegnaConti() {
+function disegnaConti() { conFiltro(disegnaConti2); }
+function disegnaConti2() {
   const c = conti(periodoConti), saldo = c.incassato - c.speso;
   const kv = (t, v, col = "") => `<div class="kv"><span>${t}</span><b style="${col ? "color:" + col : ""}">${v}</b></div>`;
   const mesi = [];
@@ -146,7 +171,7 @@ function disegnaConti() {
     const d = new Date(oggi.getFullYear(), oggi.getMonth() - k, 15), m = conti(0, d);
     if (m.vendite || m.comprati) mesi.push({ d, m });
   }
-  $("#conti").innerHTML = `<div class="seg">${["Mese", "Anno", "Sempre"].map((t, i) => `<button data-per="${i}" class="${periodoConti === i ? "on" : ""}" style="${periodoConti === i ? "background:var(--ink);color:#fff" : ""}">${t}</button>`).join("")}</div>
+  $("#conti").innerHTML = `${filtroAccHTML()}<div class="seg">${["Mese", "Anno", "Sempre"].map((t, i) => `<button data-per="${i}" class="${periodoConti === i ? "on" : ""}" style="${periodoConti === i ? "background:var(--ink);color:#fff" : ""}">${t}</button>`).join("")}</div>
     <div class="tot"><div class="box"><small>Incassato</small><b style="color:var(--b)">${eur(c.incassato)}</b><small>${c.vendite} vendite</small></div>
       <div class="box"><small>Speso</small><b style="color:var(--red)">${eur(c.speso)}</b><small>${c.comprati} articoli</small></div></div>
     <div class="box totg"><small>Guadagno sulle vendite</small><b style="color:${c.guadagno >= 0 ? "var(--g)" : "var(--red)"}">${eur(c.guadagno)}</b><small>incassato meno quanto avevi pagato gli articoli venduti</small></div>
@@ -173,13 +198,14 @@ function disegnaOrdini() {
   $("#sumOrdini").innerHTML = `<div><small>${mese[0].toUpperCase() + mese.slice(1)}</small><b>${eur(guadagnoMese(new Date()))}</b></div>
     <div><small>Da spedire</small><b style="color:var(--o)">${articoli.filter(a => a.stato === 1).length}</b></div>
     <div><small>Da incassare</small><b>${eur(daIncassare())}</b></div>`;
+  $("#accOrdini").innerHTML = riquadriAccount();
   $("#file").innerHTML = [1, 2, 3].map(s => {
-    const l = ordinati().filter(a => a.stato === s);
+    const l = ordinati().filter(a => a.stato === s && delAcc(a));
     return `<div class="sec"><div class="sech" style="color:${STATI[s].col}">● ${STATI[s].plur} <small>(${l.length})</small></div>
       ${l.length ? `<div class="row">${l.map(a => {
         const g = s === 1 ? giorniPerSpedire(a) : null, urg = g !== null && g <= 1;
         return `<button class="cd" style="border-color:${urg ? "var(--red)" : STATI[s].col};${urg ? "background:#fff0ef" : ""}" data-id="${a.id}">
-        <span class="cdt">${miniFoto(a, 26)}<b>${esc(a.nome)}</b></span><small>${eur(a.prezzo)} · ${dataBreve(a.dataPagamento || a.dataSpedizione || a.dataVendita)}</small>
+        <span class="cdt">${miniFoto(a, 26)}<b>${esc(a.nome)}</b></span><small>${eur(a.prezzo)} · venduto ${dataBreve(a.dataVendita)}${a.account && accounts().length ? " · " + esc(a.account) : ""}</small>
         ${g !== null ? `<small style="color:${urg ? "var(--red)" : "var(--o)"};font-weight:700">${scadenzaTesto(g)}</small>` : ""}
         ${s === 2 && a.codice ? `<small>${esc(a.codice)} · <a href="${tracciaURL(a.codice)}" target="_blank" rel="noopener" style="color:var(--b)">Traccia ›</a></small>` : ""}</button>`;
       }).join("")}</div>`
@@ -223,7 +249,8 @@ function disegnaLibreria() {
     : `<div class="empty" style="text-align:center;padding:30px 16px">📚<br><b style="color:var(--ink)">${filtroLib === 0 ? "Niente da pubblicare" : "Nessun articolo pubblicato"}</b><br>Tocca ＋ per caricare un articolo, quanto l'hai pagato e le tue note.</div>`);
 }
 
-function disegnaStat() {
+function disegnaStat() { conFiltro(disegnaStat2); }
+function disegnaStat2() {
   const oggi = new Date(), mesi = [];
   for (let k = 5; k >= 0; k--) { const d = new Date(oggi.getFullYear(), oggi.getMonth() - k, 1); mesi.push({ d, v: guadagnoMese(d) }); }
   const max = Math.max(1, ...mesi.map(m => m.v));
@@ -231,7 +258,7 @@ function disegnaStat() {
   const sped = vend.filter(a => a.dataSpedizione).map(a => (new Date(a.dataSpedizione) - new Date(a.dataVendita)) / 864e5);
   const perSito = {};
   vend.forEach(a => perSito[a.sito || "—"] = (perSito[a.sito || "—"] || 0) + guadagno(a));
-  $("#stat").innerHTML = `<div class="box" style="padding:12px 14px"><small>Guadagno ultimi 6 mesi</small>
+  $("#stat").innerHTML = `${filtroAccHTML()}<div class="box" style="padding:12px 14px"><small>Guadagno ultimi 6 mesi</small>
       <div class="big">${eur(mesi.reduce((s, m) => s + m.v, 0))}</div>
       <div class="bars">${mesi.map((m, i) => `<div><i style="height:${Math.max(0, m.v) / max * 100}%;${i === 5 ? "background:var(--ink)" : ""}"></i>${m.d.toLocaleDateString("it-IT", { month: "short" })}</div>`).join("")}</div></div>
     <button class="box kv" id="statFermi" style="width:100%;padding:12px 14px"><span>⏰ Articoli fermi</span><b style="color:var(--b)">${fermi().length} ›</b></button>
@@ -328,6 +355,7 @@ function apriTesto(id) {
 
 function disegnaAltro() {
   $("#optSiti").value = opz.siti;
+  $("#optAcc1").value = opz.account1 || ""; $("#optAcc2").value = opz.account2 || "";
   $("#optObiettivo").value = String(opz.obiettivo).replace(".", ",");
   $("#optComm").value = opz.comm ? String(opz.comm).replace(".", ",") : "";
   $("#optRicorda").value = String(opz.ricorda);
@@ -338,6 +366,13 @@ function disegnaAltro() {
     <div class="prog"><i style="width:${Math.min(100, Math.max(0, fatto / Math.max(1, opz.obiettivo) * 100))}%"></i></div></div>`;
   $("#versione").textContent = "Vendite " + VERSIONE;
 }
+["1", "2"].forEach(k => $("#optAcc" + k).onchange = e => {
+  const vecchio = opz["account" + k], nuovo = e.target.value.trim();
+  // Se cambi il nome, le vendite già segnate passano al nome nuovo.
+  if (vecchio && nuovo && vecchio !== nuovo) { const c = articoli.filter(a => a.account === vecchio); c.forEach(a => a.account = nuovo); if (c.length) salva(c); }
+  opz["account" + k] = nuovo; if (opz.ultimoAccount === vecchio) opz.ultimoAccount = nuovo;
+  filtroAcc = ""; salvaOpz(); disegna();
+});
 $("#optSiti").onchange = e => { opz.siti = e.target.value; salvaOpz(); };
 $("#optObiettivo").onchange = e => { opz.obiettivo = num(e.target.value); salvaOpz(); disegnaAltro(); };
 $("#optComm").onchange = e => { opz.comm = num(e.target.value); salvaOpz(); };
@@ -347,6 +382,13 @@ $("#optRicorda").onchange = e => { opz.ricorda = +e.target.value; salvaOpz(); di
 document.addEventListener("click", e => {
   if (e.target.closest("#statFermi")) return apriFermi();
   if (e.target.closest("a[href]")) return;
+  const ac = e.target.closest("[data-acc],[data-accbox]");
+  if (ac) {
+    e.preventDefault();
+    const v = ac.dataset.accbox ?? ac.dataset.acc;
+    filtroAcc = ac.dataset.accbox !== undefined && filtroAcc === v ? "" : v;
+    disegnaOrdini(); disegnaConti(); disegnaStat(); return;
+  }
   const pr = e.target.closest("[data-per]");
   if (pr) { periodoConti = +pr.dataset.per; return disegnaConti(); }
   const fl = e.target.closest("[data-lib]");
@@ -403,6 +445,7 @@ function apriDettaglio(id) {
         ${venduto(a) ? `<div class="kv"><span>Venduto a</span><b>${eur(a.prezzo)}</b></div>
         <div class="kv"><span>Commissioni</span><b>${eur(-(a.commissioni || 0))}</b></div>
         <div class="kv"><span>Sito</span><b>${esc(a.sito)}</b></div>
+        ${a.account ? `<div class="kv"><span>Account</span><b>${esc(a.account)}</b></div>` : ""}
         <div class="kv"><span>Guadagno</span><b style="color:${guadagno(a) >= 0 ? "var(--g)" : "var(--red)"}">${eur(guadagno(a))}</b></div>` : ""}
       </div>
       ${a.note ? `<div class="lab">Note</div><div class="box" style="padding:12px 14px;white-space:pre-wrap">${esc(a.note)}</div>` : ""}
@@ -437,6 +480,7 @@ function apriForm(art, { stato = 1, vendi = false, copia = null }) {
     dove: src?.dove || "", note: src?.note || "", marca: src?.marca || "", taglia: src?.taglia || "", cond: src?.condizioni || "", foto: [...(src?.foto || [])], richiesto: src?.prezzoRichiesto, pub: art ? pubblicato(art) : !copia && filtroLib === 1,
     comm: vendi ? undefined : art?.commissioni, sito: (!vendi && art?.sito) || siti()[0] || "Vinted",
     stato: vendi ? 1 : art ? art.stato : stato, codice: art?.codice || "",
+    account: art?.account || (accounts().includes(opz.ultimoAccount) ? opz.ultimoAccount : accounts()[0] || ""),
     data: (!vendi && art ? (art.stato ? art.dataVendita : art.creato) : null)?.slice(0, 10) || oggiISO(), scelto: null,
   };
   const soloLibreria = nuovo && stato === 0;
@@ -459,7 +503,8 @@ function apriForm(art, { stato = 1, vendi = false, copia = null }) {
         ${vend ? "" : `<div class="kv"><span>Prezzo che chiederò</span><input id="fRichiesto" inputmode="decimal" value="${n(f.richiesto)}" placeholder="0,00 €"></div>`}
         ${vend ? `<div class="kv"><span>${vendi ? "Venduto a" : "Prezzo di vendita"}</span><input id="fPrezzo" inputmode="decimal" value="${n(f.prezzo)}" placeholder="0,00 €"></div>
         <div class="kv"><span>Commissioni</span><input id="fComm" inputmode="decimal" value="${n(f.comm)}" placeholder="0,00 €"></div>
-        <div class="kv"><span>Sito</span><select id="fSito">${sl.map(s => `<option ${s === f.sito ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>` : ""}
+        <div class="kv"><span>Sito</span><select id="fSito">${sl.map(s => `<option ${s === f.sito ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
+        ${accounts().length ? `<div class="kv"><span>Account</span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${[...accounts(), ...(f.account && !accounts().includes(f.account) ? [f.account] : [])].map(n => `<button data-facc="${esc(n)}" style="border-radius:14px;padding:5px 14px;font-weight:700;${f.account === n ? "background:var(--ink);color:#fff" : "background:var(--line);color:var(--ink)"}">${esc(n)}</button>`).join("")}</span></div>` : ""}` : ""}
         <div class="kv"><span>${vend ? "Venduto il" : "Comprato il"}</span><input type="date" id="fData" value="${f.data}"></div>
       </div>
       <div class="lab">Note</div>
@@ -512,6 +557,8 @@ function apriForm(art, { stato = 1, vendi = false, copia = null }) {
       if (st) { leggi(); f.stato = +st.dataset.st; mostraFoglio(); return; }
       const tg = e.target.closest("[data-togli]");
       if (tg) { leggi(); f.foto.splice(+tg.dataset.togli, 1); mostraFoglio(); return; }
+      const fa = e.target.closest("[data-facc]");
+      if (fa) { leggi(); f.account = f.account === fa.dataset.facc ? "" : fa.dataset.facc; mostraFoglio(); return; }
       const pb = e.target.closest("[data-pub]");
       if (pb) { leggi(); f.pub = pb.dataset.pub === "1"; mostraFoglio(); return; }
       const b = e.target.closest("[data-a]"); if (!b) return;
@@ -526,7 +573,7 @@ function apriForm(art, { stato = 1, vendi = false, copia = null }) {
         if (f.stato === 0 && f.pub && !a.dataPubblicazione) a.dataPubblicazione = new Date().toISOString();
         if (f.richiesto != null) a.prezzoRichiesto = f.richiesto; else if (f.stato === 0) delete a.prezzoRichiesto;
         if (f.stato === 0) a.pubblicato = f.pub; else a.pubblicato = true;
-        if (f.stato > 0) { a.prezzo = f.prezzo || 0; a.commissioni = f.comm || 0; a.sito = f.sito; }
+        if (f.stato > 0) { a.prezzo = f.prezzo || 0; a.commissioni = f.comm || 0; a.sito = f.sito; if (accounts().length) { a.account = f.account; if (f.account) { opz.ultimoAccount = f.account; salvaOpz(); } } }
         const dataISO = new Date(f.data + "T12:00:00").toISOString();
         if (a.stato !== f.stato) imposta(a, f.stato, dataISO);
         if (f.stato > 0) a.dataVendita = dataISO; else if (art) a.creato = dataISO;
@@ -605,7 +652,7 @@ async function condividi(nome, blob) {
   return true;
 }
 async function salvaBackup() {
-  const dati = { app: "Vendite", versione: 1, salvato: new Date().toISOString(), opzioni: { siti: opz.siti, obiettivo: opz.obiettivo, comm: opz.comm }, articoli };
+  const dati = { app: "Vendite", versione: 1, salvato: new Date().toISOString(), opzioni: { siti: opz.siti, obiettivo: opz.obiettivo, comm: opz.comm, account1: opz.account1, account2: opz.account2 }, articoli };
   const ok = await condividi(`Vendite-backup-${oggiISO()}.json`, new Blob([JSON.stringify(dati, null, 1)], { type: "application/json" }));
   if (ok) { opz.ultimoBackup = new Date().toISOString(); opz.cambiDopoBackup = 0; salvaOpz(); disegna(); toast("Backup pronto: salvalo in File"); }
 }
