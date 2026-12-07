@@ -1,6 +1,6 @@
 "use strict";
 // Vendite (web app): dati salvati in questo browser, backup in un file.
-const VERSIONE = "2.9";
+const VERSIONE = "2.10";
 const CHIAVE = "vendite-dati", OPZ = "vendite-opzioni";
 const STATI = [
   { nome: "In libreria", plur: "In libreria", col: "var(--grey)", btn: "Venduto" },
@@ -411,6 +411,7 @@ function apriDettaglio(id) {
       ${a.stato === 1 ? `<div class="note" style="margin-top:8px;text-align:center;color:${giorniPerSpedire(a) <= 1 ? "var(--red)" : "var(--sub)"}">Spedizione: ${scadenzaTesto(giorniPerSpedire(a))}</div>` : ""}
       ${a.stato === 0 && pubblicato(a) ? `<button class="del" data-a="spubblica" style="color:var(--p)">↩︎ Non l'ho pubblicato: rimetti tra i Da pubblicare</button>` : ""}
       ${venduto(a) ? "" : `<button class="btn" data-a="testo" style="background:#09807a;margin-top:10px">📝 Testo per Vinted</button>`}
+      <button class="btn" data-a="copia" style="background:var(--ink);margin-top:10px">⧉ Duplica annuncio (stesse foto e descrizione)</button>
       <button class="del" data-a="elimina">Elimina</button>`;
   };
   apriFoglio(html, s => s.onclick = e => {
@@ -421,23 +422,25 @@ function apriDettaglio(id) {
     if (b.dataset.a === "spubblica" && confirm(`Rimettere "${a.nome}" tra i Da pubblicare?`)) { a.pubblicato = false; a.dataPubblicazione = null; salva([a]); mostraFoglio(); toast("Rimesso tra i Da pubblicare"); }
     if (b.dataset.a === "pubblica" && confirm(`Hai pubblicato "${a.nome}" su Vinted?`)) { a.pubblicato = true; a.dataPubblicazione = new Date().toISOString(); salva([a]); mostraFoglio(); }
     if (b.dataset.a === "testo") apriTesto(a.id);
+    if (b.dataset.a === "copia") apriForm(null, { stato: 0, copia: a });
     if (b.dataset.a === "avanza") { if (a.stato === 0) apriForm(a, { vendi: true }); else { imposta(a, a.stato + 1); salva([a]); mostraFoglio(); } }
     if (b.dataset.a === "elimina" && confirm(`Eliminare "${a.nome}"?`)) { articoli = articoli.filter(x => x !== a); salva([], [a.id]); chiudiFoglio(); }
   });
 }
 
 /** Nuova vendita, nuovo articolo, "Venduto" dalla libreria o modifica. */
-function apriForm(art, { stato = 1, vendi = false }) {
+function apriForm(art, { stato = 1, vendi = false, copia = null }) {
   const nuovo = !art;
+  const src = art || copia; // copia: nuovo articolo con gli stessi dati di un altro
   const f = {
-    nome: art?.nome || "", costo: art?.costo, prezzo: vendi ? art.prezzoRichiesto : art?.prezzo,
-    dove: art?.dove || "", note: art?.note || "", marca: art?.marca || "", taglia: art?.taglia || "", cond: art?.condizioni || "", foto: [...(art?.foto || [])], richiesto: art?.prezzoRichiesto, pub: art ? pubblicato(art) : filtroLib === 1,
+    nome: src?.nome || "", costo: src?.costo, prezzo: vendi ? art.prezzoRichiesto : art?.prezzo,
+    dove: src?.dove || "", note: src?.note || "", marca: src?.marca || "", taglia: src?.taglia || "", cond: src?.condizioni || "", foto: [...(src?.foto || [])], richiesto: src?.prezzoRichiesto, pub: art ? pubblicato(art) : !copia && filtroLib === 1,
     comm: vendi ? undefined : art?.commissioni, sito: (!vendi && art?.sito) || siti()[0] || "Vinted",
     stato: vendi ? 1 : art ? art.stato : stato, codice: art?.codice || "",
     data: (!vendi && art ? (art.stato ? art.dataVendita : art.creato) : null)?.slice(0, 10) || oggiISO(), scelto: null,
   };
   const soloLibreria = nuovo && stato === 0;
-  const titolo = vendi ? art.nome : art ? "Modifica" : soloLibreria ? "Nuovo articolo" : "Nuova vendita";
+  const titolo = vendi ? art.nome : art ? "Modifica" : copia ? "Copia annuncio" : soloLibreria ? "Nuovo articolo" : "Nuova vendita";
   const libreria = () => articoli.filter(a => !venduto(a));
   const n = v => v == null ? "" : String(v).replace(".", ",");
   const html = () => {
