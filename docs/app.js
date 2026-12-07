@@ -1,6 +1,6 @@
 "use strict";
 // Vendite (web app): dati salvati in questo browser, backup in un file.
-const VERSIONE = "2.12";
+const VERSIONE = "2.13";
 const CHIAVE = "vendite-dati", OPZ = "vendite-opzioni";
 const STATI = [
   { nome: "In libreria", plur: "In libreria", col: "var(--grey)", btn: "Venduto" },
@@ -155,6 +155,8 @@ function conti(p, oggi = new Date()) {
     spesoVenduti: somma(comprati.filter(venduto), costo),
     spesoDaPub: somma(comprati.filter(a => !venduto(a) && !pubblicato(a)), costo),
     spesoPub: somma(comprati.filter(a => !venduto(a) && pubblicato(a)), costo),
+    // Percentuale di guadagno solo sulle vendite pagate: guadagno ÷ quanto avevo pagato quegli articoli.
+    pagGuad: somma(vendute.filter(a => a.stato === 3), guadagno), pagCosto: somma(vendute.filter(a => a.stato === 3), costo),
     sulConto: somma(vendute.filter(a => a.stato === 3 && a.trasferito), incasso),
     daTrasf: somma(vendute.filter(a => a.stato === 3 && !a.trasferito), incasso),
     inAttesa: somma(vendute.filter(a => a.stato === 1 || a.stato === 2), incasso),
@@ -174,7 +176,7 @@ function disegnaConti2() {
   $("#conti").innerHTML = `${filtroAccHTML()}<div class="seg">${["Mese", "Anno", "Sempre"].map((t, i) => `<button data-per="${i}" class="${periodoConti === i ? "on" : ""}" style="${periodoConti === i ? "background:var(--ink);color:#fff" : ""}">${t}</button>`).join("")}</div>
     <div class="tot"><div class="box"><small>Incassato</small><b style="color:var(--b)">${eur(c.incassato)}</b><small>${c.vendite} vendite</small></div>
       <div class="box"><small>Speso</small><b style="color:var(--red)">${eur(c.speso)}</b><small>${c.comprati} articoli</small></div></div>
-    <div class="box totg"><small>Guadagno sulle vendite</small><b style="color:${c.guadagno >= 0 ? "var(--g)" : "var(--red)"}">${eur(c.guadagno)}</b><small>incassato meno quanto avevi pagato gli articoli venduti</small></div>
+    <div class="box totg" style="position:relative">${c.pagCosto > 0 ? `<span style="position:absolute;right:14px;top:14px;background:#e6f8ea;color:${c.pagGuad >= 0 ? "#1f9e3d" : "var(--red)"};font-weight:800;font-size:15px;border-radius:10px;padding:4px 9px">${c.pagGuad >= 0 ? "+" : ""}${Math.round(c.pagGuad / c.pagCosto * 100)}%</span>` : ""}<small>Guadagno sulle vendite</small><b style="color:${c.guadagno >= 0 ? "var(--g)" : "var(--red)"}">${eur(c.guadagno)}</b><small>incassato meno quanto avevi pagato gli articoli venduti</small></div>
     <div class="lab">Speso, diviso</div>
     <div class="box">${kv("Articoli già venduti", eur(c.spesoVenduti))}${kv("Articoli ancora in libreria", eur(c.spesoDaPub + c.spesoPub))}
       ${kv("· da pubblicare", eur(c.spesoDaPub), "var(--sub)")}${kv("· pubblicati", eur(c.spesoPub), "var(--sub)")}</div>
