@@ -1,6 +1,6 @@
 "use strict";
 // Vendite (web app): dati salvati in questo browser, backup in un file.
-const VERSIONE = "2.11";
+const VERSIONE = "2.12";
 const CHIAVE = "vendite-dati", OPZ = "vendite-opzioni";
 const STATI = [
   { nome: "In libreria", plur: "In libreria", col: "var(--grey)", btn: "Venduto" },
@@ -207,6 +207,7 @@ function disegnaOrdini() {
         return `<button class="cd" style="border-color:${urg ? "var(--red)" : STATI[s].col};${urg ? "background:#fff0ef" : ""}" data-id="${a.id}">
         <span class="cdt">${miniFoto(a, 26)}<b>${esc(a.nome)}</b></span><small>${eur(a.prezzo)} · venduto ${dataBreve(a.dataVendita)}${a.account && accounts().length ? " · " + esc(a.account) : ""}</small>
         ${g !== null ? `<small style="color:${urg ? "var(--red)" : "var(--o)"};font-weight:700">${scadenzaTesto(g)}</small>` : ""}
+        ${filtroAcc === "-" ? `<span style="display:flex;gap:6px;margin-top:8px">${accounts().map((n, i) => `<span data-segna="${a.id}" data-nome="${esc(n)}" style="flex:1;text-align:center;background:${i ? "var(--p)" : "var(--ink)"};color:#fff;border-radius:12px;padding:6px 4px;font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n)}</span>`).join("")}</span>` : ""}
         ${s === 2 && a.codice ? `<small>${esc(a.codice)} · <a href="${tracciaURL(a.codice)}" target="_blank" rel="noopener" style="color:var(--b)">Traccia ›</a></small>` : ""}</button>`;
       }).join("")}</div>`
         : `<div class="empty">Nessuno</div>`}</div>`;
@@ -382,6 +383,13 @@ $("#optRicorda").onchange = e => { opz.ricorda = +e.target.value; salvaOpz(); di
 document.addEventListener("click", e => {
   if (e.target.closest("#statFermi")) return apriFermi();
   if (e.target.closest("a[href]")) return;
+  const sg = e.target.closest("[data-segna]");
+  if (sg) {
+    const a = articoli.find(x => x.id === sg.dataset.segna);
+    a.account = sg.dataset.nome; salva([a]);
+    if (!articoli.some(x => venduto(x) && delAcc(x, "-"))) filtroAcc = "";
+    disegnaOrdini(); disegnaConti(); disegnaStat(); toast("Segnata su " + a.account); return;
+  }
   const ac = e.target.closest("[data-acc],[data-accbox]");
   if (ac) {
     e.preventDefault();
