@@ -1,6 +1,6 @@
 "use strict";
 // Vendite (web app): dati salvati in questo browser, backup in un file.
-const VERSIONE = "2.14";
+const VERSIONE = "2.15";
 const CHIAVE = "vendite-dati", OPZ = "vendite-opzioni";
 const STATI = [
   { nome: "In libreria", plur: "In libreria", col: "var(--grey)", btn: "Venduto" },
@@ -777,3 +777,11 @@ window.vendite = {
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 disegna();
+
+// Messaggio speciale: compare una sola volta per telefono, poi non più.
+try {
+  if (!localStorage.getItem("vendite-amore")) {
+    document.body.insertAdjacentHTML("beforeend", `<div id="amore" style="position:fixed;inset:0;background:rgba(29,36,51,.55);display:flex;align-items:center;justify-content:center;z-index:9999"><div style="background:#fff;border-radius:22px;padding:28px 24px;width:280px;text-align:center"><div style="font-size:54px">❤️</div><div style="font-size:24px;font-weight:800;margin:10px 0 20px">Amore ti amo</div><button id="amoreOk" style="width:100%;background:#ff3b5c;color:#fff;border:0;border-radius:14px;padding:14px;font-size:17px;font-weight:700">OK</button></div></div>`);
+    document.getElementById("amoreOk").onclick = () => { try { localStorage.setItem("vendite-amore", "1"); } catch {} document.getElementById("amore").remove(); };
+  }
+} catch {}
