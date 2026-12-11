@@ -1,6 +1,6 @@
 "use strict";
 // Vendite (web app): dati salvati in questo browser, backup in un file.
-const VERSIONE = "2.15";
+const VERSIONE = "2.16";
 const CHIAVE = "vendite-dati", OPZ = "vendite-opzioni";
 const STATI = [
   { nome: "In libreria", plur: "In libreria", col: "var(--grey)", btn: "Venduto" },
@@ -106,7 +106,15 @@ function giorniPerSpedire(a, oggi = new Date()) {
 }
 const scadenzaTesto = g => g < 0 ? "⚠️ in ritardo" : g === 0 ? "⚠️ entro oggi" : g === 1 ? "⚠️ entro domani" : `${g} giorni lavorativi`;
 const miniFoto = (a, px = 34) => a.foto && a.foto[0] ? `<img class="mini-foto" src="${a.foto[0]}" style="width:${px}px;height:${px}px" alt="">` : "";
-const tracciaURL = c => "https://t.17track.net/it#nums=" + encodeURIComponent(c);
+const CORRIERI = ["Poste", "InPost", "BRT"];
+// Pagina di tracciamento del corriere scelto; senza corriere, 17track li cerca tutti.
+const tracciaURL = (c, corr) => {
+  const k = encodeURIComponent(c);
+  if (corr === "Poste") return "https://www.poste.it/cerca/index.html#/risultati-spedizioni/" + k;
+  if (corr === "InPost") return "https://inpost.it/trova-il-tuo-pacco?number=" + k;
+  if (corr === "BRT") return "https://vas.brt.it/vas/sped_numspe_par.htm?sped_num=" + k;
+  return "https://t.17track.net/it#nums=" + k;
+};
 const CONDIZIONI = ["Nuovo con cartellino", "Nuovo senza cartellino", "Ottime", "Buone", "Discrete"];
 const nuovoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -208,7 +216,7 @@ function disegnaOrdini() {
         <span class="cdt">${miniFoto(a, 26)}<b>${esc(a.nome)}</b></span><small>${eur(a.prezzo)} · venduto ${dataBreve(a.dataVendita)}${a.account && accounts().length ? " · " + esc(a.account) : ""}</small>
         ${g !== null ? `<small style="color:${urg ? "var(--red)" : "var(--o)"};font-weight:700">${scadenzaTesto(g)}</small>` : ""}
         ${filtroAcc === "-" ? `<span style="display:flex;gap:6px;margin-top:8px">${accounts().map((n, i) => `<span data-segna="${a.id}" data-nome="${esc(n)}" style="flex:1;text-align:center;background:${i ? "var(--p)" : "var(--ink)"};color:#fff;border-radius:12px;padding:6px 4px;font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n)}</span>`).join("")}</span>` : ""}
-        ${s === 2 && a.codice ? `<small>${esc(a.codice)} · <a href="${tracciaURL(a.codice)}" target="_blank" rel="noopener" style="color:var(--b)">Traccia ›</a></small>` : ""}</button>`;
+        ${s === 2 && (a.codice || a.corriere) ? `<small>${a.corriere ? esc(a.corriere) + (a.codice ? " · " : "") : ""}${esc(a.codice || "")}${a.codice ? ` · <a href="${tracciaURL(a.codice, a.corriere)}" target="_blank" rel="noopener" style="color:var(--b)">Traccia ›</a>` : ""}</small>` : ""}</button>`;
       }).join("")}</div>`
         : `<div class="empty">Nessuno</div>`}</div>`;
   }).join("");
@@ -457,7 +465,7 @@ function apriDettaglio(id) {
         <div class="kv"><span>Guadagno</span><b style="color:${guadagno(a) >= 0 ? "var(--g)" : "var(--red)"}">${eur(guadagno(a))}</b></div>` : ""}
       </div>
       ${a.note ? `<div class="lab">Note</div><div class="box" style="padding:12px 14px;white-space:pre-wrap">${esc(a.note)}</div>` : ""}
-      <div class="box">${tappa(true, "Comprato", a.creato)}${venduto(a) ? "" : tappa(pubblicato(a), "Pubblicato", null)}${tappa(venduto(a), "Venduto", a.dataVendita)}${tappa(!!a.dataSpedizione, "Spedito", a.dataSpedizione, a.codice)}${a.codice ? `<a class="kv" style="color:var(--b);text-decoration:none" href="${tracciaURL(a.codice)}" target="_blank" rel="noopener">Traccia il pacco ›</a>` : ""}${tappa(a.stato === 3, "Pagato", a.dataPagamento)}</div>
+      <div class="box">${tappa(true, "Comprato", a.creato)}${venduto(a) ? "" : tappa(pubblicato(a), "Pubblicato", null)}${tappa(venduto(a), "Venduto", a.dataVendita)}${tappa(!!a.dataSpedizione, "Spedito", a.dataSpedizione, [a.corriere, a.codice].filter(Boolean).join(" · "))}${a.codice ? `<a class="kv" style="color:var(--b);text-decoration:none" href="${tracciaURL(a.codice, a.corriere)}" target="_blank" rel="noopener">Traccia il pacco ›</a>` : ""}${tappa(a.stato === 3, "Pagato", a.dataPagamento)}</div>
       ${a.stato === 0 && !pubblicato(a) ? `<button class="btn" data-a="pubblica" style="background:var(--p)">Segna come pubblicato</button>` : st.btn ? `<button class="btn" data-a="avanza" style="background:${STATI[Math.min(3, a.stato + 1)].col}">${st.btn}</button>` : ""}
       ${a.stato === 1 ? `<div class="note" style="margin-top:8px;text-align:center;color:${giorniPerSpedire(a) <= 1 ? "var(--red)" : "var(--sub)"}">Spedizione: ${scadenzaTesto(giorniPerSpedire(a))}</div>` : ""}
       ${a.stato === 0 && pubblicato(a) ? `<button class="del" data-a="spubblica" style="color:var(--p)">↩︎ Non l'ho pubblicato: rimetti tra i Da pubblicare</button>` : ""}
@@ -487,7 +495,7 @@ function apriForm(art, { stato = 1, vendi = false, copia = null }) {
     nome: src?.nome || "", costo: src?.costo, prezzo: vendi ? art.prezzoRichiesto : art?.prezzo,
     dove: src?.dove || "", note: src?.note || "", marca: src?.marca || "", taglia: src?.taglia || "", cond: src?.condizioni || "", foto: [...(src?.foto || [])], richiesto: src?.prezzoRichiesto, pub: art ? pubblicato(art) : !copia && filtroLib === 1,
     comm: vendi ? undefined : art?.commissioni, sito: (!vendi && art?.sito) || siti()[0] || "Vinted",
-    stato: vendi ? 1 : art ? art.stato : stato, codice: art?.codice || "",
+    stato: vendi ? 1 : art ? art.stato : stato, codice: art?.codice || "", corriere: art?.corriere || "",
     account: art?.account || (accounts().includes(opz.ultimoAccount) ? opz.ultimoAccount : accounts()[0] || ""),
     data: (!vendi && art ? (art.stato ? art.dataVendita : art.creato) : null)?.slice(0, 10) || oggiISO(), scelto: null,
   };
@@ -514,6 +522,7 @@ function apriForm(art, { stato = 1, vendi = false, copia = null }) {
         <div class="kv"><span>Sito</span><select id="fSito">${sl.map(s => `<option ${s === f.sito ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
         ${accounts().length ? `<div class="kv"><span>Account</span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${[...accounts(), ...(f.account && !accounts().includes(f.account) ? [f.account] : [])].map(n => `<button data-facc="${esc(n)}" style="border-radius:14px;padding:5px 14px;font-weight:700;${f.account === n ? "background:var(--ink);color:#fff" : "background:var(--line);color:var(--ink)"}">${esc(n)}</button>`).join("")}</span></div>` : ""}` : ""}
         <div class="kv"><span>${vend ? "Venduto il" : "Comprato il"}</span><input type="date" id="fData" value="${f.data}"></div>
+        ${vend ? `<div class="kv"><span>Corriere</span><span style="display:flex;gap:5px">${CORRIERI.map(c => `<button data-fcorr="${c}" style="border-radius:14px;padding:5px 11px;font-size:14px;font-weight:700;${f.corriere === c ? "background:var(--ink);color:#fff" : "background:var(--line);color:var(--ink)"}">${c}</button>`).join("")}</span></div>` : ""}
       </div>
       <div class="lab">Note</div>
       <div class="box"><textarea id="fNote" rows="3" placeholder="Es. manca un bottone, prezzo minimo 28 €, taglia L">${esc(f.note)}</textarea></div>
@@ -565,6 +574,8 @@ function apriForm(art, { stato = 1, vendi = false, copia = null }) {
       if (st) { leggi(); f.stato = +st.dataset.st; mostraFoglio(); return; }
       const tg = e.target.closest("[data-togli]");
       if (tg) { leggi(); f.foto.splice(+tg.dataset.togli, 1); mostraFoglio(); return; }
+      const fc = e.target.closest("[data-fcorr]");
+      if (fc) { leggi(); f.corriere = f.corriere === fc.dataset.fcorr ? "" : fc.dataset.fcorr; mostraFoglio(); return; }
       const fa = e.target.closest("[data-facc]");
       if (fa) { leggi(); f.account = f.account === fa.dataset.facc ? "" : fa.dataset.facc; mostraFoglio(); return; }
       const pb = e.target.closest("[data-pub]");
@@ -576,7 +587,7 @@ function apriForm(art, { stato = 1, vendi = false, copia = null }) {
         leggi();
         const a = art || f.scelto || { id: nuovoId(), creato: new Date(f.data + "T12:00:00").toISOString(), stato: 0 };
         if (!art && !f.scelto) articoli.push(a);
-        a.nome = f.nome.trim(); a.costo = f.costo || 0; a.codice = f.codice;
+        a.nome = f.nome.trim(); a.costo = f.costo || 0; a.codice = f.codice; if (f.stato > 0) a.corriere = f.corriere;
         a.dove = f.dove; a.note = f.note; a.marca = f.marca; a.taglia = f.taglia; a.condizioni = f.cond; a.foto = f.foto;
         if (f.stato === 0 && f.pub && !a.dataPubblicazione) a.dataPubblicazione = new Date().toISOString();
         if (f.richiesto != null) a.prezzoRichiesto = f.richiesto; else if (f.stato === 0) delete a.prezzoRichiesto;
