@@ -1,6 +1,6 @@
 "use strict";
 // Vendite (web app): dati salvati in questo browser, backup in un file.
-const VERSIONE = "2.16";
+const VERSIONE = "2.17";
 const CHIAVE = "vendite-dati", OPZ = "vendite-opzioni";
 const STATI = [
   { nome: "In libreria", plur: "In libreria", col: "var(--grey)", btn: "Venduto" },
@@ -265,8 +265,6 @@ function disegnaStat2() {
   const max = Math.max(1, ...mesi.map(m => m.v));
   const vend = articoli.filter(venduto);
   const sped = vend.filter(a => a.dataSpedizione).map(a => (new Date(a.dataSpedizione) - new Date(a.dataVendita)) / 864e5);
-  const perSito = {};
-  vend.forEach(a => perSito[a.sito || "—"] = (perSito[a.sito || "—"] || 0) + guadagno(a));
   $("#stat").innerHTML = `${filtroAccHTML()}<div class="box" style="padding:12px 14px"><small>Guadagno ultimi 6 mesi</small>
       <div class="big">${eur(mesi.reduce((s, m) => s + m.v, 0))}</div>
       <div class="bars">${mesi.map((m, i) => `<div><i style="height:${Math.max(0, m.v) / max * 100}%;${i === 5 ? "background:var(--ink)" : ""}"></i>${m.d.toLocaleDateString("it-IT", { month: "short" })}</div>`).join("")}</div></div>
@@ -275,9 +273,32 @@ function disegnaStat2() {
     <div class="box">${STATI.map((s, i) => `<div class="kv"><span style="color:${s.col}">● ${s.plur}</span><b>${articoli.filter(a => a.stato === i).length}</b></div>`).join("")}
       ${sped.length ? `<div class="kv"><span>Tempo medio di spedizione</span><b>${(sped.reduce((a, b) => a + b, 0) / sped.length).toLocaleString("it-IT", { maximumFractionDigits: 1 })} giorni</b></div>` : ""}</div>
     <div class="mini"><div class="box"><small>Vendite</small><b>${vend.length}</b></div>
-      <div class="box"><small>Prezzo medio</small><b>${eur(vend.length ? vend.reduce((s, a) => s + a.prezzo, 0) / vend.length : 0)}</b></div></div>
-    <div class="lab">Guadagno per sito</div>
-    <div class="box">${Object.keys(perSito).length ? Object.keys(perSito).sort().map(s => `<div class="kv"><span>${esc(s)}</span><b>${eur(perSito[s])}</b></div>`).join("") : `<div class="kv"><span style="color:var(--sub)">Nessuna vendita</span></div>`}</div>`;
+      <div class="box"><small>Prezzo medio</small><b>${eur(vend.length ? vend.reduce((s, a) => s + a.prezzo, 0) / vend.length : 0)}</b></div></div>`;
+}
+
+function apriCorrieri() {
+  apriFoglio(() => {
+    const vend = ordinati().filter(venduto), tot = vend.length;
+    const conta = c => vend.filter(a => (a.corriere || "") === c).length;
+    const voci = [...CORRIERI.map(c => [c, conta(c)]), ["Senza corriere", conta("")]];
+    const col = { Poste: "var(--b)", InPost: "var(--o)", BRT: "var(--red)" };
+    const top = CORRIERI.map(c => [c, conta(c)]).sort((x, y) => y[1] - x[1])[0];
+    const perc = n => tot ? Math.round(n / tot * 100) + "%" : "0%";
+    const senza = vend.filter(a => !a.corriere);
+    return `<div class="nav"><button data-a="chiudi">‹ Altro</button><span class="tt">Corrieri</span><span style="width:60px"></span></div>
+      <div class="tot"><div class="box"><small>Vendite totali</small><b>${tot}</b></div>
+        <div class="box"><small>Il più usato</small><b style="color:${top[1] ? col[top[0]] : "var(--sub)"}">${top[1] ? top[0] : "—"}</b><small>${top[1] ? `${top[1]} ${top[1] === 1 ? "vendita" : "vendite"} · ${perc(top[1])}` : "nessun corriere segnato"}</small></div></div>
+      <div class="lab">Vendite per corriere</div>
+      <div class="box" style="padding:6px 14px">${voci.map(([c, n]) => `<div style="padding:8px 0"><div style="display:flex;justify-content:space-between"><b>${c}</b><span style="color:var(--sub)">${n} ${n === 1 ? "vendita" : "vendite"} · ${perc(n)}</span></div>
+        <div style="background:var(--line);border-radius:6px;height:10px;margin-top:6px"><i style="display:block;height:10px;border-radius:6px;width:${tot ? n / tot * 100 : 0}%;background:${col[c] || "var(--grey)"}"></i></div></div>`).join("")}</div>
+      <div class="lab">Senza corriere (${senza.length})${senza.length ? " · tocca quello giusto" : ""}</div>
+      ${senza.length ? `<div class="box" style="padding:0 14px">${senza.map((a, i) => `<div style="padding:10px 0;${i ? "border-top:1px solid var(--line)" : ""}"><div style="display:flex;justify-content:space-between;gap:8px"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.nome)}</b><span style="color:var(--sub);white-space:nowrap">${eur(a.prezzo)} · ${dataBreve(a.dataVendita)}</span></div>
+        <div style="display:flex;gap:6px;margin-top:8px">${CORRIERI.map(c => `<button data-corr="${a.id}" data-c="${c}" style="flex:1;background:var(--line);color:var(--ink);border-radius:12px;padding:6px 0;font-weight:700;font-size:14px">${c}</button>`).join("")}</div></div>`).join("")}</div>` : `<div class="empty">Tutte le vendite hanno il corriere 👍</div>`}`;
+  }, s => s.onclick = e => {
+    const r = e.target.closest("[data-corr]");
+    if (r) { const a = articoli.find(x => x.id === r.dataset.corr); a.corriere = r.dataset.c; salva([a]); mostraFoglio(); toast(a.nome + ": " + a.corriere); disegnaOrdini(); }
+    if (e.target.closest("[data-a=chiudi]")) chiudiFoglio();
+  });
 }
 
 function apriSoldi() {
@@ -363,7 +384,6 @@ function apriTesto(id) {
 }
 
 function disegnaAltro() {
-  $("#optSiti").value = opz.siti;
   $("#optAcc1").value = opz.account1 || ""; $("#optAcc2").value = opz.account2 || "";
   $("#optObiettivo").value = String(opz.obiettivo).replace(".", ",");
   $("#optComm").value = opz.comm ? String(opz.comm).replace(".", ",") : "";
@@ -375,6 +395,7 @@ function disegnaAltro() {
     <div class="prog"><i style="width:${Math.min(100, Math.max(0, fatto / Math.max(1, opz.obiettivo) * 100))}%"></i></div></div>`;
   $("#versione").textContent = "Vendite " + VERSIONE;
 }
+$("#apriCorrieri").onclick = apriCorrieri;
 ["1", "2"].forEach(k => $("#optAcc" + k).onchange = e => {
   const vecchio = opz["account" + k], nuovo = e.target.value.trim();
   // Se cambi il nome, le vendite già segnate passano al nome nuovo.
@@ -382,7 +403,6 @@ function disegnaAltro() {
   opz["account" + k] = nuovo; if (opz.ultimoAccount === vecchio) opz.ultimoAccount = nuovo;
   filtroAcc = ""; salvaOpz(); disegna();
 });
-$("#optSiti").onchange = e => { opz.siti = e.target.value; salvaOpz(); };
 $("#optObiettivo").onchange = e => { opz.obiettivo = num(e.target.value); salvaOpz(); disegnaAltro(); };
 $("#optComm").onchange = e => { opz.comm = num(e.target.value); salvaOpz(); };
 $("#optRicorda").onchange = e => { opz.ricorda = +e.target.value; salvaOpz(); disegnaOrdini(); };
@@ -460,7 +480,6 @@ function apriDettaglio(id) {
         ${!venduto(a) && a.prezzoRichiesto ? `<div class="kv"><span>Prezzo che chiederò</span><b>${eur(a.prezzoRichiesto)}</b></div>` : ""}
         ${venduto(a) ? `<div class="kv"><span>Venduto a</span><b>${eur(a.prezzo)}</b></div>
         <div class="kv"><span>Commissioni</span><b>${eur(-(a.commissioni || 0))}</b></div>
-        <div class="kv"><span>Sito</span><b>${esc(a.sito)}</b></div>
         ${a.account ? `<div class="kv"><span>Account</span><b>${esc(a.account)}</b></div>` : ""}
         <div class="kv"><span>Guadagno</span><b style="color:${guadagno(a) >= 0 ? "var(--g)" : "var(--red)"}">${eur(guadagno(a))}</b></div>` : ""}
       </div>
@@ -519,7 +538,6 @@ function apriForm(art, { stato = 1, vendi = false, copia = null }) {
         ${vend ? "" : `<div class="kv"><span>Prezzo che chiederò</span><input id="fRichiesto" inputmode="decimal" value="${n(f.richiesto)}" placeholder="0,00 €"></div>`}
         ${vend ? `<div class="kv"><span>${vendi ? "Venduto a" : "Prezzo di vendita"}</span><input id="fPrezzo" inputmode="decimal" value="${n(f.prezzo)}" placeholder="0,00 €"></div>
         <div class="kv"><span>Commissioni</span><input id="fComm" inputmode="decimal" value="${n(f.comm)}" placeholder="0,00 €"></div>
-        <div class="kv"><span>Sito</span><select id="fSito">${sl.map(s => `<option ${s === f.sito ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
         ${accounts().length ? `<div class="kv"><span>Account</span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${[...accounts(), ...(f.account && !accounts().includes(f.account) ? [f.account] : [])].map(n => `<button data-facc="${esc(n)}" style="border-radius:14px;padding:5px 14px;font-weight:700;${f.account === n ? "background:var(--ink);color:#fff" : "background:var(--line);color:var(--ink)"}">${esc(n)}</button>`).join("")}</span></div>` : ""}` : ""}
         <div class="kv"><span>${vend ? "Venduto il" : "Comprato il"}</span><input type="date" id="fData" value="${f.data}"></div>
         ${vend ? `<div class="kv"><span>Corriere</span><span style="display:flex;gap:5px">${CORRIERI.map(c => `<button data-fcorr="${c}" style="border-radius:14px;padding:5px 11px;font-size:14px;font-weight:700;${f.corriere === c ? "background:var(--ink);color:#fff" : "background:var(--line);color:var(--ink)"}">${c}</button>`).join("")}</span></div>` : ""}
@@ -538,7 +556,6 @@ function apriForm(art, { stato = 1, vendi = false, copia = null }) {
     f.nome = v("fNome") ?? f.nome; f.costo = $("#fCosto") && v("fCosto") !== "" ? num(v("fCosto")) : f.costo;
     if ($("#fPrezzo")) f.prezzo = v("fPrezzo") === "" ? undefined : num(v("fPrezzo"));
     if ($("#fComm")) f.comm = v("fComm") === "" ? undefined : num(v("fComm"));
-    if ($("#fSito")) f.sito = v("fSito");
     if ($("#fData")) f.data = v("fData") || oggiISO();
     if ($("#fCodice")) f.codice = v("fCodice");
     if ($("#fDove")) f.dove = v("fDove").trim();
