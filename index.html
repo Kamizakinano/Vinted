@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>X2D Dmitrii · Entrate e Costi</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>X2D Dmitrii</h1>
+      <p class="sub">Registro entrate e costi del progetto</p>
+    </div>
+    <div class="top-actions">
+      <button type="button" id="btn-export-csv" class="ghost">Esporta CSV</button>
+      <button type="button" id="btn-export-json" class="ghost">Backup</button>
+      <label class="ghost file-btn">Ripristina<input type="file" id="file-import" accept="application/json,.json" hidden></label>
+    </div>
+  </header>
+
+  <main>
+    <section class="cards" aria-label="Riepilogo">
+      <div class="card"><span class="label">Entrate</span><span class="value pos" id="sum-in">€ 0,00</span></div>
+      <div class="card"><span class="label">Costi</span><span class="value neg" id="sum-out">€ 0,00</span></div>
+      <div class="card"><span class="label">Saldo</span><span class="value" id="sum-bal">€ 0,00</span></div>
+      <div class="card"><span class="label">Margine</span><span class="value" id="sum-margin">–</span></div>
+    </section>
+    <p class="period-note" id="period-note"></p>
+
+    <div class="grid">
+      <section class="panel" aria-labelledby="form-title">
+        <h2 id="form-title">Nuovo movimento</h2>
+        <form id="entry-form" autocomplete="off">
+          <input type="hidden" id="f-id">
+          <div class="seg" role="radiogroup" aria-label="Tipo">
+            <label><input type="radio" name="type" value="in" checked><span>Entrata</span></label>
+            <label><input type="radio" name="type" value="out"><span>Costo</span></label>
+          </div>
+          <div class="row2">
+            <label>Data<input type="date" id="f-date" required></label>
+            <label>Importo (€)<input type="number" id="f-amount" step="0.01" min="0.01" inputmode="decimal" required placeholder="0,00"></label>
+          </div>
+          <label>Descrizione<input type="text" id="f-desc" required maxlength="120" placeholder="Es. Vendita lotto, spedizione…"></label>
+          <label>Categoria<input type="text" id="f-cat" list="cat-list" maxlength="40" placeholder="Es. Vendite, Spedizioni, Materiale"></label>
+          <datalist id="cat-list"></datalist>
+          <label>Note<textarea id="f-note" rows="2" maxlength="500"></textarea></label>
+
+          <fieldset class="attach">
+            <legend>Screenshot</legend>
+            <div id="drop" class="drop" tabindex="0">
+              Trascina qui le immagini, incollale con <kbd>Ctrl</kbd>+<kbd>V</kbd> o
+              <label class="link-btn">sceglile<input type="file" id="f-shots" accept="image/*" multiple hidden></label>
+            </div>
+            <div id="shot-preview" class="thumbs"></div>
+          </fieldset>
+
+          <fieldset class="attach">
+            <legend>Link utili</legend>
+            <div class="link-add">
+              <input type="url" id="f-link-url" placeholder="https://…" aria-label="URL">
+              <input type="text" id="f-link-label" placeholder="Etichetta (facoltativa)" maxlength="60" aria-label="Etichetta link">
+              <button type="button" id="btn-add-link" class="ghost">+</button>
+            </div>
+            <ul id="link-preview" class="links"></ul>
+          </fieldset>
+
+          <div class="form-actions">
+            <button type="submit" id="btn-save">Aggiungi</button>
+            <button type="button" id="btn-cancel" class="ghost" hidden>Annulla</button>
+          </div>
+        </form>
+      </section>
+
+      <div class="col">
+        <section class="panel" aria-labelledby="chart-title">
+          <h2 id="chart-title">Andamento mensile</h2>
+          <div class="legend"><span class="dot in"></span>Entrate <span class="dot out"></span>Costi <span class="dot bal"></span>Saldo cumulato</div>
+          <canvas id="chart" height="240" role="img" aria-label="Grafico entrate e costi per mese"></canvas>
+          <h3>Costi per categoria</h3>
+          <ul id="cat-breakdown" class="bars"></ul>
+        </section>
+
+        <section class="panel" aria-labelledby="plinks-title">
+          <h2 id="plinks-title">Link del progetto</h2>
+          <div class="link-add">
+            <input type="url" id="p-link-url" placeholder="https://…" aria-label="URL">
+            <input type="text" id="p-link-label" placeholder="Etichetta" maxlength="60" aria-label="Etichetta link">
+            <button type="button" id="btn-add-plink" class="ghost">+</button>
+          </div>
+          <ul id="project-links" class="links"></ul>
+        </section>
+      </div>
+    </div>
+
+    <section class="panel" aria-labelledby="list-title">
+      <div class="list-head">
+        <h2 id="list-title">Movimenti</h2>
+        <div class="filters">
+          <select id="flt-period" aria-label="Periodo"></select>
+          <select id="flt-type" aria-label="Tipo">
+            <option value="">Tutti i tipi</option>
+            <option value="in">Entrate</option>
+            <option value="out">Costi</option>
+          </select>
+          <select id="flt-cat" aria-label="Categoria"><option value="">Tutte le categorie</option></select>
+          <input type="search" id="flt-q" placeholder="Cerca…" aria-label="Cerca">
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Data</th><th>Descrizione</th><th>Categoria</th><th>Allegati</th><th class="num">Importo</th><th></th></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="empty" id="empty">Nessun movimento. Aggiungi la prima entrata o il primo costo.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="detail">
+    <form method="dialog" class="dlg-close"><button aria-label="Chiudi" class="ghost">✕</button></form>
+    <div id="detail-body"></div>
+  </dialog>
+
+  <dialog id="viewer" class="viewer">
+    <form method="dialog" class="dlg-close"><button aria-label="Chiudi" class="ghost">✕</button></form>
+    <img id="viewer-img" alt="">
+  </dialog>
+
+  <footer>I dati restano in questo browser (IndexedDB). Usa “Backup” per salvarne una copia, screenshot inclusi.</footer>
+  <script src="app.js"></script>
+</body>
+</html>
