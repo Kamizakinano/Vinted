@@ -1,6 +1,6 @@
 "use strict";
 // Vendite (web app): dati salvati in questo browser, backup in un file.
-const VERSIONE = "2.17";
+const VERSIONE = "2.18";
 const CHIAVE = "vendite-dati", OPZ = "vendite-opzioni";
 const STATI = [
   { nome: "In libreria", plur: "In libreria", col: "var(--grey)", btn: "Venduto" },
@@ -384,7 +384,7 @@ function apriTesto(id) {
 }
 
 function disegnaAltro() {
-  $("#optAcc1").value = opz.account1 || ""; $("#optAcc2").value = opz.account2 || "";
+  $("#nomiAccount").textContent = (accounts().join(", ") || "nessuno") + " ›";
   $("#optObiettivo").value = String(opz.obiettivo).replace(".", ",");
   $("#optComm").value = opz.comm ? String(opz.comm).replace(".", ",") : "";
   $("#optRicorda").value = String(opz.ricorda);
@@ -396,13 +396,17 @@ function disegnaAltro() {
   $("#versione").textContent = "Vendite " + VERSIONE;
 }
 $("#apriCorrieri").onclick = apriCorrieri;
-["1", "2"].forEach(k => $("#optAcc" + k).onchange = e => {
-  const vecchio = opz["account" + k], nuovo = e.target.value.trim();
+$("#apriAccount").onclick = () => apriFoglio(() => `<div class="nav"><button data-a="chiudi">‹ Altro</button><span class="tt">Account</span><span style="width:60px"></span></div>
+  <div class="box">${["1", "2"].map(k => `<div class="kv"><span>Account Vinted ${k}</span><input id="optAcc${k}" placeholder="nome" value="${esc(opz["account" + k] || "")}"></div>`).join("")}</div>
+  <div class="note" style="margin-top:8px">Scrivi il nome di ogni account. Per toglierne uno, cancella il nome. Se cambi un nome, le vendite già segnate passano al nome nuovo.</div>`,
+  s => { s.onclick = e => { if (e.target.closest("[data-a=chiudi]")) chiudiFoglio(); }; s.onchange = e => { const k = e.target.id.replace("optAcc", ""); if (k === "1" || k === "2") cambiaAccount(k, e.target.value); }; });
+function cambiaAccount(k, valore) {
+  const vecchio = opz["account" + k], nuovo = valore.trim();
   // Se cambi il nome, le vendite già segnate passano al nome nuovo.
   if (vecchio && nuovo && vecchio !== nuovo) { const c = articoli.filter(a => a.account === vecchio); c.forEach(a => a.account = nuovo); if (c.length) salva(c); }
   opz["account" + k] = nuovo; if (opz.ultimoAccount === vecchio) opz.ultimoAccount = nuovo;
   filtroAcc = ""; salvaOpz(); disegna();
-});
+}
 $("#optObiettivo").onchange = e => { opz.obiettivo = num(e.target.value); salvaOpz(); disegnaAltro(); };
 $("#optComm").onchange = e => { opz.comm = num(e.target.value); salvaOpz(); };
 $("#optRicorda").onchange = e => { opz.ricorda = +e.target.value; salvaOpz(); disegnaOrdini(); };
