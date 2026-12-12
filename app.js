@@ -24,10 +24,9 @@ const todayISO = () => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 
-/* ---------------- IndexedDB ---------------- */
+/* ---------------- Archivio: locale (IndexedDB) ---------------- */
 
-let db;
-function openDB() {
+function idbOpen() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
@@ -40,18 +39,171 @@ function openDB() {
     req.onerror = () => reject(req.error);
   });
 }
-function tx(stores, mode, fn) {
-  return new Promise((resolve, reject) => {
-    const t = db.transaction(stores, mode);
-    let result;
-    t.oncomplete = () => resolve(result);
-    t.onerror = () => reject(t.error);
-    t.onabort = () => reject(t.error);
-    result = fn(t);
+const reqP = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+
+class LocalStore {
+  get mode() { return 'local'; }
+  async open() {
+    this.db = await idbOpen();
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  }
+  tx(stores, mode, fn) {
+    return new Promise((resolve, reject) => {
+      const t = this.db.transaction(stores, mode);
+      let result;
+      t.oncomplete = () => resolve(result);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
+      result = fn(t);
+    });
+  }
+  async load() {
+    const entries = await this.tx(['entries'], 'readonly', (t) => reqP(t.objectStore('entries').getAll()));
+    const meta = await this.tx(['meta'], 'readonly', (t) => reqP(t.objectStore('meta').get('projectLinks')));
+    return { entries, projectLinks: meta ? meta.value : [] };
+  }
+  async getShotBlob(id) {
+    const rec = await this.tx(['shots'], 'readonly', (t) => reqP(t.objectStore('shots').get(id)));
+    return rec ? rec.blob : null;
+  }
+  saveEntry(entry, added, removed) {
+    return this.tx(['entries', 'shots'], 'readwrite', (t) => {
+      t.objectStore('entries').put(entry);
+      added.forEach((s) => t.objectStore('shots').put({ id: s.id, blob: s.blob }));
+      removed.forEach((id) => t.objectStore('shots').delete(id));
+    });
+  }
+  deleteEntry(entry) {
+    return this.tx(['entries', 'shots'], 'readwrite', (t) => {
+      t.objectStore('entries').delete(entry.id);
+      (entry.shots || []).forEach((sid) => t.objectStore('shots').delete(sid));
+    });
+  }
+  saveProjectLinks(links) {
+    return this.tx(['meta'], 'readwrite', (t) => t.objectStore('meta').put({ key: 'projectLinks', value: links }));
+  }
+  replaceAll(newEntries, shotRecs, links) {
+    return this.tx(['entries', 'shots', 'meta'], 'readwrite', (t) => {
+      t.objectStore('entries').clear(); t.objectStore('shots').clear();
+      newEntries.forEach((e) => t.objectStore('entries').put(e));
+      shotRecs.forEach((r) => t.objectStore('shots').put(r));
+      t.objectStore('meta').put({ key: 'projectLinks', value: links });
+    });
+  }
+}
+
+/* ---------------- Archivio: server (Supabase) ---------------- */
+
+const BUCKET = 'shots';
+// il campo "desc" è una parola riservata in SQL: sul server si chiama "descr"
+const toRow = (e) => ({
+  id: e.id, type: e.type, date: e.date, amount: e.amount, descr: e.desc, cat: e.cat || '', note: e.note || '',
+  links: e.links || [], shots: e.shots || [], created: e.created, updated: e.updated,
+});
+const fromRow = (r) => ({
+  id: r.id, type: r.type, date: r.date, amount: Number(r.amount), desc: r.descr, cat: r.cat || '', note: r.note || '',
+  links: r.links || [], shots: r.shots || [], created: Number(r.created) || 0, updated: Number(r.updated) || 0,
+});
+
+class CloudStore {
+  constructor(cfg) {
+    this.sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: 'x2d-dmitrii-auth' },
+    });
+  }
+  get mode() { return 'cloud'; }
+  check({ error, data }) {
+    if (error) {
+      if (error.status === 401 || /jwt|token/i.test(error.message || '')) {
+        alert('La sessione è scaduta: accedi di nuovo.');
+        this.sb.auth.signOut().finally(() => location.reload());
+      }
+      throw error;
+    }
+    return data;
+  }
+  async open() {
+    const { data } = await this.sb.auth.getSession();
+    this.user = data.session && data.session.user;
+    if (!this.user) this.user = await showLogin(this.sb);
+  }
+  async logout() { await this.sb.auth.signOut(); location.reload(); }
+  async load() {
+    const rows = [];
+    for (let from = 0; ; from += 1000) {
+      const page = this.check(await this.sb.from('entries').select('*').order('date', { ascending: false }).range(from, from + 999));
+      rows.push(...page);
+      if (page.length < 1000) break;
+    }
+    const meta = this.check(await this.sb.from('settings').select('value').eq('key', 'projectLinks').maybeSingle());
+    return { entries: rows.map(fromRow), projectLinks: meta ? meta.value : [] };
+  }
+  async getShotBlob(id) {
+    const { data, error } = await this.sb.storage.from(BUCKET).download(id);
+    if (error) { console.warn('Screenshot non disponibile', id, error); return null; }
+    return data;
+  }
+  async uploadShots(list) {
+    for (const s of list) {
+      this.check(await this.sb.storage.from(BUCKET).upload(s.id, s.blob, { contentType: s.blob.type || 'image/png', upsert: true }));
+    }
+  }
+  async removeShots(ids) {
+    if (ids.length) this.check(await this.sb.storage.from(BUCKET).remove(ids));
+  }
+  async saveEntry(entry, added, removed) {
+    await this.uploadShots(added);  // prima i file, poi il movimento che li cita
+    this.check(await this.sb.from('entries').upsert(toRow(entry)));
+    await this.removeShots(removed).catch((e) => console.warn(e));
+  }
+  async deleteEntry(entry) {
+    this.check(await this.sb.from('entries').delete().eq('id', entry.id));
+    await this.removeShots(entry.shots || []).catch((e) => console.warn(e));
+  }
+  async saveProjectLinks(links) {
+    this.check(await this.sb.from('settings').upsert({ key: 'projectLinks', value: links }));
+  }
+  async replaceAll(newEntries, shotRecs, links, oldEntries) {
+    await this.uploadShots(shotRecs);
+    this.check(await this.sb.from('entries').delete().neq('id', ''));
+    for (let i = 0; i < newEntries.length; i += 500) {
+      this.check(await this.sb.from('entries').insert(newEntries.slice(i, i + 500).map(toRow)));
+    }
+    await this.saveProjectLinks(links);
+    const keep = new Set(shotRecs.map((r) => r.id));
+    await this.removeShots(oldEntries.flatMap((e) => e.shots || []).filter((id) => !keep.has(id))).catch((e) => console.warn(e));
+  }
+}
+
+/* ---------------- Login ---------------- */
+
+function showLogin(sb) {
+  const box = $('#login');
+  box.hidden = false;
+  document.body.classList.add('locked');
+  $('#login-email').focus();
+  return new Promise((resolve) => {
+    $('#login-form').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const btn = $('#login-btn');
+      btn.disabled = true; btn.textContent = 'Accesso…';
+      $('#login-err').textContent = '';
+      const { data, error } = await sb.auth.signInWithPassword({
+        email: $('#login-email').value.trim(), password: $('#login-pass').value,
+      });
+      btn.disabled = false; btn.textContent = 'Accedi';
+      if (error) {
+        $('#login-err').textContent = /invalid/i.test(error.message) ? 'Email o password non corretti.' : 'Errore: ' + error.message;
+        return;
+      }
+      box.hidden = true;
+      document.body.classList.remove('locked');
+      resolve(data.user);
+    };
   });
 }
-const reqP = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-const getAll = (store) => tx([store], 'readonly', (t) => reqP(t.objectStore(store).getAll())).then((p) => p);
+
+let store;
 
 /* ---------------- Stato ---------------- */
 
@@ -93,9 +245,10 @@ function el(tag, attrs = {}, ...children) {
 
 async function shotURL(id) {
   if (shotURLs.has(id)) return shotURLs.get(id);
-  const rec = await tx(['shots'], 'readonly', (t) => reqP(t.objectStore('shots').get(id)));
-  if (!rec) return null;
-  const url = URL.createObjectURL(rec.blob);
+  const blob = await store.getShotBlob(id);
+  if (!blob) return null;
+  if (shotURLs.has(id)) return shotURLs.get(id);
+  const url = URL.createObjectURL(blob);
   shotURLs.set(id, url);
   return url;
 }
@@ -254,12 +407,18 @@ async function saveForm(ev) {
   const removed = prev ? (prev.shots || []).filter((id) => !entry.shots.includes(id)) : [];
   const added = formShots.filter((s) => s.isNew);
 
-  await tx(['entries', 'shots'], 'readwrite', (t) => {
-    t.objectStore('entries').put(entry);
-    const ss = t.objectStore('shots');
-    added.forEach((s) => ss.put({ id: s.id, blob: s.blob }));
-    removed.forEach((id) => ss.delete(id));
-  });
+  const btn = $('#btn-save'), label = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Salvataggio…';
+  try {
+    await store.saveEntry(entry, added, removed);
+  } catch (err) {
+    console.error(err);
+    if (entry.links === formLinks && $('#f-link-url').value.trim()) formLinks.pop();
+    alert('Salvataggio non riuscito: ' + (err.message || err) + '\nControlla la connessione e riprova.');
+    return;
+  } finally {
+    btn.disabled = false; btn.textContent = label;
+  }
   removed.forEach((id) => { const u = shotURLs.get(id); if (u) URL.revokeObjectURL(u); shotURLs.delete(id); });
   added.forEach((s) => { shotURLs.set(s.id, s.previewURL); s.isNew = false; });
 
@@ -272,10 +431,13 @@ async function saveForm(ev) {
 async function deleteEntry(id) {
   const e = entries.find((x) => x.id === id);
   if (!e || !confirm(`Eliminare “${e.desc}” (${fmtMoney(e.amount)})?`)) return;
-  await tx(['entries', 'shots'], 'readwrite', (t) => {
-    t.objectStore('entries').delete(id);
-    (e.shots || []).forEach((sid) => t.objectStore('shots').delete(sid));
-  });
+  try {
+    await store.deleteEntry(e);
+  } catch (err) {
+    console.error(err);
+    alert('Eliminazione non riuscita: ' + (err.message || err));
+    return;
+  }
   (e.shots || []).forEach((sid) => { const u = shotURLs.get(sid); if (u) URL.revokeObjectURL(u); shotURLs.delete(sid); });
   entries = entries.filter((x) => x.id !== id);
   if (editingId === id) resetForm();
@@ -480,19 +642,30 @@ function renderProjectLinks() {
   ul.replaceChildren(...(projectLinks.length
     ? projectLinks.map((l, i) => linkItem(l, async () => {
         if (!confirm(`Rimuovere il link “${l.label || l.url}”?`)) return;
-        projectLinks.splice(i, 1); await saveProjectLinks(); renderProjectLinks();
+        const [removedLink] = projectLinks.splice(i, 1);
+        if (!(await saveProjectLinks())) projectLinks.splice(i, 0, removedLink);
+        renderProjectLinks();
       }))
     : [el('li', { class: 'empty-note', text: 'Aggiungi qui i link utili del progetto (negozio, fornitori, documenti…).' })]));
 }
-const saveProjectLinks = () => tx(['meta'], 'readwrite', (t) => t.objectStore('meta').put({ key: 'projectLinks', value: projectLinks }));
+async function saveProjectLinks() {
+  try {
+    await store.saveProjectLinks(projectLinks);
+    return true;
+  } catch (err) {
+    console.error(err);
+    alert('Salvataggio dei link non riuscito: ' + (err.message || err));
+    return false;
+  }
+}
 
 async function addProjectLink() {
   const inp = $('#p-link-url');
   const url = normalizeURL(inp.value);
   if (!url) { inp.setCustomValidity('Inserisci un link valido (http/https)'); inp.reportValidity(); return; }
   projectLinks.push({ url, label: $('#p-link-label').value.trim() });
+  if (!(await saveProjectLinks())) { projectLinks.pop(); return; }
   inp.value = ''; $('#p-link-label').value = '';
-  await saveProjectLinks();
   renderProjectLinks();
 }
 
@@ -525,10 +698,20 @@ function exportCSV() {
 }
 
 async function exportJSON() {
-  const shots = await getAll('shots');
-  const out = { app: 'x2d-dmitrii', version: 1, exported: new Date().toISOString(), entries, projectLinks, shots: {} };
-  for (const s of shots) out.shots[s.id] = await blobToDataURL(s.blob);
-  download(`x2d-dmitrii-backup-${todayISO()}.json`, JSON.stringify(out), 'application/json');
+  const btn = $('#btn-export-json');
+  btn.disabled = true; btn.textContent = 'Preparo…';
+  try {
+    const out = { app: 'x2d-dmitrii', version: 1, exported: new Date().toISOString(), entries, projectLinks, shots: {} };
+    for (const id of entries.flatMap((e) => e.shots || [])) {
+      const blob = await store.getShotBlob(id);
+      if (blob) out.shots[id] = await blobToDataURL(blob);
+    }
+    download(`x2d-dmitrii-backup-${todayISO()}.json`, JSON.stringify(out), 'application/json');
+  } catch (err) {
+    alert('Backup non riuscito: ' + (err.message || err));
+  } finally {
+    btn.disabled = false; btn.textContent = 'Backup';
+  }
 }
 
 async function importJSON(file) {
@@ -536,27 +719,34 @@ async function importJSON(file) {
   try { data = JSON.parse(await file.text()); } catch { alert('File non valido.'); return; }
   if (!data || data.app !== 'x2d-dmitrii' || !Array.isArray(data.entries)) { alert('Questo file non è un backup di X2D Dmitrii.'); return; }
   if (!confirm(`Ripristinare il backup del ${new Date(data.exported).toLocaleString('it-IT')}?\n` +
-    `${data.entries.length} movimenti. I dati attuali verranno sostituiti.`)) return;
+    `${data.entries.length} movimenti. I dati attuali ${store.mode === 'cloud' ? 'sul server ' : ''}verranno sostituiti.`)) return;
 
   const shotRecs = [];
   for (const [id, d] of Object.entries(data.shots || {})) {
     if (typeof d === 'string' && d.startsWith('data:image/')) shotRecs.push({ id, blob: await dataURLToBlob(d) });
   }
-  const clean = data.entries.filter((e) => e && e.id && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && (e.type === 'in' || e.type === 'out'))
+  const clean = data.entries.filter((e) => e && e.id && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && (e.type === 'in' || e.type === 'out') && Math.round(Number(e.amount)) > 0)
     .map((e) => ({
       ...e,
-      amount: Math.round(Number(e.amount)) || 0,
+      amount: Math.round(Number(e.amount)),
+      desc: String(e.desc || '').trim() || '(senza descrizione)',
       links: (e.links || []).map((l) => ({ url: normalizeURL(l.url), label: String(l.label || '') })).filter((l) => l.url),
       shots: (e.shots || []).filter((id) => shotRecs.some((s) => s.id === id)),
     }));
   const plinks = (data.projectLinks || []).map((l) => ({ url: normalizeURL(l.url), label: String(l.label || '') })).filter((l) => l.url);
 
-  await tx(['entries', 'shots', 'meta'], 'readwrite', (t) => {
-    t.objectStore('entries').clear(); t.objectStore('shots').clear();
-    clean.forEach((e) => t.objectStore('entries').put(e));
-    shotRecs.forEach((s) => t.objectStore('shots').put(s));
-    t.objectStore('meta').put({ key: 'projectLinks', value: plinks });
-  });
+  const used = new Set(clean.flatMap((e) => e.shots));
+  const lbl = $('#import-label');
+  lbl.classList.add('busy'); lbl.firstChild.textContent = 'Ripristino…';
+  try {
+    await store.replaceAll(clean, shotRecs.filter((r) => used.has(r.id)), plinks, entries);
+  } catch (err) {
+    console.error(err);
+    alert('Ripristino non riuscito: ' + (err.message || err));
+    return;
+  } finally {
+    lbl.classList.remove('busy'); lbl.firstChild.textContent = 'Ripristina';
+  }
   shotURLs.forEach((u) => URL.revokeObjectURL(u)); shotURLs.clear();
   entries = clean; projectLinks = plinks;
   resetForm(); renderProjectLinks(); renderAll();
@@ -564,13 +754,38 @@ async function importJSON(file) {
 
 /* ---------------- Avvio ---------------- */
 
-async function init() {
-  db = await openDB();
-  entries = await getAll('entries');
-  const meta = await tx(['meta'], 'readonly', (t) => reqP(t.objectStore('meta').get('projectLinks')));
-  projectLinks = meta ? meta.value : [];
+async function reload() {
+  const data = await store.load();
+  entries = data.entries;
+  projectLinks = data.projectLinks;
+  renderProjectLinks();
+  renderAll();
+}
 
-  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+async function init() {
+  const cfg = window.X2D_CONFIG || {};
+  if (cfg.supabaseUrl && cfg.supabaseAnonKey) {
+    if (!window.supabase) throw new Error('libreria Supabase non caricata');
+    store = new CloudStore(cfg);
+  } else {
+    store = new LocalStore();
+  }
+  await store.open();
+
+  if (store.mode === 'cloud') {
+    $('#user-email').textContent = store.user.email;
+    $('#user-box').hidden = false;
+    $('#btn-logout').addEventListener('click', () => store.logout());
+    $('#footer-text').textContent = 'Dati salvati sul server: li vedi da tutti i dispositivi con cui accedi.';
+    // quando l'app torna in primo piano (es. iPhone) ricarica i dati aggiornati da altri dispositivi
+    let last = Date.now();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Date.now() - last > 30e3 && !editingId && !document.querySelector('dialog[open]')) {
+        last = Date.now();
+        reload().catch((e) => console.warn(e));
+      }
+    });
+  }
 
   $('#entry-form').addEventListener('submit', saveForm);
   $('#btn-cancel').addEventListener('click', resetForm);
@@ -604,11 +819,14 @@ async function init() {
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', renderAll);
 
   resetForm();
-  renderProjectLinks();
-  renderAll();
+  await reload();
 }
 
 init().catch((err) => {
   console.error(err);
-  document.body.prepend(el('p', { style: 'background:#c4362c;color:#fff;padding:12px;margin:0', text: 'Impossibile aprire il database del browser: ' + err.message }));
+  document.body.prepend(el('p', { class: 'fatal', text: 'Impossibile caricare i dati: ' + (err.message || err) + '. Controlla la connessione e ricarica la pagina.' }));
 });
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker non registrato', e));
+}

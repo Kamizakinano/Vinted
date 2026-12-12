@@ -2,8 +2,17 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>X2D Dmitrii · Entrate e Costi</title>
+  <meta name="description" content="Registro entrate e costi del progetto X2D Dmitrii">
+  <meta name="theme-color" content="#1f3fb8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="X2D">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -15,7 +24,11 @@
     <div class="top-actions">
       <button type="button" id="btn-export-csv" class="ghost">Esporta CSV</button>
       <button type="button" id="btn-export-json" class="ghost">Backup</button>
-      <label class="ghost file-btn">Ripristina<input type="file" id="file-import" accept="application/json,.json" hidden></label>
+      <label class="ghost file-btn" id="import-label">Ripristina<input type="file" id="file-import" accept="application/json,.json" hidden></label>
+      <span class="user-box" id="user-box" hidden>
+        <span id="user-email" class="user-email"></span>
+        <button type="button" id="btn-logout" class="ghost">Esci</button>
+      </span>
     </div>
   </header>
 
@@ -129,7 +142,21 @@
     <img id="viewer-img" alt="">
   </dialog>
 
-  <footer>I dati restano in questo browser (IndexedDB). Usa “Backup” per salvarne una copia, screenshot inclusi.</footer>
+  <section id="login" class="login" hidden>
+    <form id="login-form" class="login-card">
+      <img src="icons/icon-192.png" alt="" width="64" height="64">
+      <h1>X2D Dmitrii</h1>
+      <p class="sub">Accedi per vedere entrate e costi</p>
+      <label>Email<input type="email" id="login-email" autocomplete="username" required></label>
+      <label>Password<input type="password" id="login-pass" autocomplete="current-password" required></label>
+      <p id="login-err" class="login-err" role="alert"></p>
+      <button type="submit" id="login-btn">Accedi</button>
+    </form>
+  </section>
+
+  <footer id="footer-text">I dati restano in questo browser (IndexedDB). Usa “Backup” per salvarne una copia, screenshot inclusi.</footer>
+  <script src="vendor/supabase.js"></script>
+  <script src="config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
