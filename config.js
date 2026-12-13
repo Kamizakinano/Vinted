@@ -5,6 +5,6 @@
 //
 // Se lasci vuoti i due campi, l'app funziona solo in locale (dati nel browser).
 window.X2D_CONFIG = {
-  supabaseUrl: '',      // es. 'https://abcdefghijkl.supabase.co'
-  supabaseAnonKey: '',  // es. 'eyJhbGciOi...' oppure 'sb_publishable_...'
+  supabaseUrl: 'https://yigsnqbsxbxqjcwvzqen.supabase.co',
+  supabaseAnonKey: 'sb_publishable_xBKfhTIfVc80mdBkfYI7Ow_FiUqn7I6',
 };
