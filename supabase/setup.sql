@@ -41,6 +41,13 @@ drop policy if exists "settings_auth_all" on public.settings;
 create policy "settings_auth_all" on public.settings
   for all to authenticated using (true) with check (true);
 
+-- Permessi delle tabelle per gli utenti che hanno fatto login --------
+-- (servono se nel progetto "Grant API access to new tables" è disattivato)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.entries  to authenticated;
+grant select, insert, update, delete on public.settings to authenticated;
+revoke all on public.entries, public.settings from anon;
+
 -- Screenshot (bucket privato) -----------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('shots', 'shots', false, 10485760, array['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/heic', 'image/heif'])
