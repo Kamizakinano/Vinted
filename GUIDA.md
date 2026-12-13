@@ -51,11 +51,12 @@ Così solo le persone che crei tu possono vedere i dati.
 
 ## 4. Pubblica l'app con GitHub Pages
 
-1. Porta le modifiche sul branch `main` (fai il merge della pull request).
+1. L'app sta nel repository **x2d-dmitrii** (pubblico: GitHub Pages gratis funziona solo sui repository pubblici;
+   i dati non sono nel repository, quindi restano privati).
 2. Sul repository: **Settings → Pages**. In *Build and deployment* scegli
    **Source: Deploy from a branch**, **Branch: `main`**, cartella **`/ (root)`**, e clicca **Save**.
 3. Dopo circa un minuto l'app è online su:
-   **<https://kamizakinano.github.io/vinted/>**
+   **<https://kamizakinano.github.io/x2d-dmitrii/>**
 
 ## 5. Installa l'app sull'iPhone
 
