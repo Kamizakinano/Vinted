@@ -5,7 +5,7 @@
  * Dati in IndexedDB: movimenti, screenshot (Blob), link progetto.
  * ============================================================ */
 
-const APP_VERSION = '6';
+const APP_VERSION = '7';
 const DB_NAME = 'x2d-dmitrii';
 const DB_VERSION = 1;
 const MAX_IMG_SIDE = 2000;          // lato massimo dopo il ridimensionamento
@@ -744,10 +744,10 @@ function periodLabel() {
   return p ? (p.length === 4 ? 'Anno ' + p : monthLabel(p).replace(/^./, (c) => c.toUpperCase())) : 'Tutto il periodo';
 }
 
-async function exportPDF() {
+async function exportPDF(opts = { images: true }) {
   const list = filtered().slice().sort((a, b) => a.date.localeCompare(b.date) || a.created - b.created);
   if (!list.length) { alert('Nessun movimento da esportare con i filtri attuali.'); return; }
-  const btn = $('#btn-export-pdf');
+  const btn = opts.images ? $('#btn-export-pdf') : $('#btn-export-pdf-lite');
   const label = btn.innerHTML;
   btn.disabled = true; btn.textContent = 'Preparo PDF…';
   try {
@@ -818,64 +818,95 @@ async function exportPDF() {
       y += 4;
     }
 
-    // movimenti
-    ensure(14);
-    font(14, 'bold'); color(INK); doc.text(`Movimenti (${list.length})`, M, y + 5); y += 9;
+    // movimenti: tabella compatta
+    const cols = [
+      { k: 'n', t: '#', w: 8 }, { k: 'date', t: 'Data', w: 21 }, { k: 'desc', t: 'Movimento', w: 93 },
+      { k: 'cat', t: 'Categoria', w: 30 }, { k: 'amt', t: 'Importo', w: 28, right: true },
+    ];
+    const xs = []; cols.reduce((x, c) => (xs.push(x), x + c.w), M);
+    const header = () => {
+      ensure(14);
+      doc.setFillColor(241, 243, 247); doc.rect(M, y, CW, 6.5, 'F');
+      font(8, 'bold'); color(MUTED);
+      cols.forEach((c, i) => doc.text(c.t, c.right ? xs[i] + c.w - 1.5 : xs[i] + 1.5, y + 4.4, c.right ? { align: 'right' } : undefined));
+      y += 6.5;
+    };
+    ensure(16);
+    font(13, 'bold'); color(INK); doc.text(`Movimenti (${list.length})`, M, y + 5); y += 8;
+    header();
 
-    let n = 0;
-    for (const e of list) {
-      n++;
-      btn.textContent = `PDF ${n}/${list.length}…`;
-      // screenshot caricati prima, per tenere il titolo sulla stessa pagina della prima riga di immagini
-      const imgs = [];
-      for (const id of e.shots || []) {
-        const blob = await store.getShotBlob(id);
-        if (!blob) continue;
-        try { imgs.push(await blobToJpeg(blob)); } catch (err) { console.warn(err); }
-      }
-      const gap = 5, colW = imgs.length === 1 ? CW * 0.62 : (CW - gap) / 2, maxH = 120;
-      const fit = (im) => {
-        let w = colW, h = colW * im.h / im.w;
-        if (h > maxH) { h = maxH; w = maxH * im.w / im.h; }
-        return { ...im, pw: w, ph: h };
-      };
-      const firstRowH = imgs.length ? Math.max(...imgs.slice(0, 2).map((im) => fit(im).ph)) : 0;
-      const noteH = e.note ? Math.min(40, doc.splitTextToSize(pdfText(e.note), CW).length * lineH(10)) : 0;
-      ensure(Math.min(BOTTOM - M, 24 + noteH + (e.links || []).length * 4.5 + (firstRowH ? firstRowH + 3 : 0)));
-      doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, y, W - M, y); y += 4;
-      const col = e.type === 'in' ? POS : NEG;
-      font(9); color(MUTED);
-      doc.text(pdfText(`${fmtDate(e.date)} · ${e.type === 'in' ? 'Entrata' : 'Costo'}${e.cat ? ' · ' + e.cat : ''}`), M, y + 3);
-      font(13, 'bold'); color(col);
-      doc.text(pdfText((e.type === 'in' ? '+ ' : '- ') + fmtMoney(e.amount)), W - M, y + 4, { align: 'right' });
-      y += 5;
-      write(e.desc, 12, 'bold', INK, M, CW - 45);
-      y += 1;
-      if (e.note) { write(e.note, 10, 'normal', INK); y += 1; }
+    // numerazione delle figure (screenshot) per i rimandi dalla tabella
+    let fig = 0;
+    const figs = []; // { n, e, id, fig }
+    list.forEach((e, i) => (e.shots || []).forEach((id) => figs.push({ n: i + 1, e, id, fig: ++fig })));
+
+    list.forEach((e, i) => {
+      const dw = cols[2].w - 3;
+      font(9, 'bold'); const dl = doc.splitTextToSize(pdfText(e.desc), dw);
+      font(7.5); const nl = e.note ? doc.splitTextToSize(pdfText(e.note), dw) : [];
+      const myFigs = figs.filter((f) => f.e === e).map((f) => f.fig);
+      const extra = (e.links || []).length + (opts.images && myFigs.length ? 1 : 0);
+      const catl = doc.splitTextToSize(pdfText(e.cat || '-'), cols[3].w - 3);
+      const h = Math.max(dl.length * 3.9 + nl.length * 3.2 + extra * 3.3, catl.length * 3.4) + 3.4;
+      if (y + h > BOTTOM) { doc.addPage(); y = M; header(); }
+      if (i % 2) { doc.setFillColor(250, 251, 253); doc.rect(M, y, CW, h, 'F'); }
+      doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(M, y + h, W - M, y + h);
+      const ty = y + 4.2;
+      font(8); color(MUTED); doc.text(String(i + 1), xs[0] + 1.5, ty);
+      color(INK); doc.text(pdfText(new Date(e.date + 'T00:00:00').toLocaleDateString('it-IT')), xs[1] + 1.5, ty);
+      let yy = ty;
+      font(9, 'bold'); color(INK); dl.forEach((ln) => { doc.text(ln, xs[2] + 1.5, yy); yy += 3.9; });
+      font(7.5); color(MUTED); nl.forEach((ln) => { doc.text(ln, xs[2] + 1.5, yy - 0.5); yy += 3.2; });
       for (const l of e.links || []) {
-        const txt = pdfText((l.label ? l.label + ': ' : '') + l.url);
-        font(9); color(ACC);
-        const ln = doc.splitTextToSize(txt, CW)[0];
-        ensure(5);
-        doc.textWithLink(ln, M, y + 3.4, { url: l.url });
-        y += 4.5;
+        font(7.5); color(ACC);
+        const txt = doc.splitTextToSize(pdfText((l.label ? l.label + ': ' : '') + l.url), dw)[0];
+        doc.textWithLink(txt, xs[2] + 1.5, yy - 0.5, { url: l.url });
+        yy += 3.3;
       }
-      // screenshot: due per riga, proporzioni rispettate
-      if (imgs.length) {
-        y += 2;
-        for (let i = 0; i < imgs.length; i += 2) {
-          const row = imgs.slice(i, i + 2).map(fit);
-          const rh = Math.max(...row.map((r) => r.ph));
-          ensure(rh + 3);
-          row.forEach((r, j) => {
-            const x = M + j * (colW + gap);
-            doc.addImage(r.data, 'JPEG', x, y, r.pw, r.ph, undefined, 'FAST');
-            doc.setDrawColor(...LINE); doc.rect(x, y, r.pw, r.ph);
-          });
-          y += rh + 3;
+      if (opts.images && myFigs.length) {
+        font(7.5, 'italic'); color(MUTED);
+        doc.text(`Screenshot: fig. ${myFigs.join(', ')}`, xs[2] + 1.5, yy - 0.5);
+      }
+      font(8); color(INK); catl.forEach((ln, j) => doc.text(ln, xs[3] + 1.5, ty + j * 3.4));
+      font(9, 'bold'); color(e.type === 'in' ? POS : NEG);
+      doc.text(pdfText((e.type === 'in' ? '+ ' : '- ') + fmtMoney(e.amount)), xs[4] + cols[4].w - 1.5, ty, { align: 'right' });
+      y += h;
+    });
+    // totale in fondo alla tabella
+    ensure(8);
+    font(9, 'bold'); color(INK); doc.text('Saldo', xs[3] + 1.5, y + 5);
+    color(bal >= 0 ? POS : NEG); doc.text(pdfText(fmtMoney(bal)), W - M - 1.5, y + 5, { align: 'right' });
+    y += 9;
+
+    // screenshot: griglia di miniature con didascalia, 9 per pagina
+    if (opts.images && figs.length) {
+      doc.addPage(); y = M;
+      font(13, 'bold'); color(INK); doc.text(`Screenshot (${figs.length})`, M, y + 5); y += 9;
+      const gap = 6, cw = (CW - 2 * gap) / 3, boxH = 66, capH = 8, cellH = boxH + capH + 5;
+      let col = 0;
+      for (const f of figs) {
+        btn.textContent = `Immagini ${f.fig}/${figs.length}…`;
+        if (col === 0 && y + cellH > BOTTOM) { doc.addPage(); y = M; }
+        const x = M + col * (cw + gap);
+        font(7.5, 'bold'); color(INK);
+        doc.text(pdfText(`Fig. ${f.fig} · #${f.n} · ${new Date(f.e.date + 'T00:00:00').toLocaleDateString('it-IT')}`), x, y + 3);
+        font(7.5); color(MUTED);
+        doc.text(doc.splitTextToSize(pdfText(f.e.desc), cw)[0], x, y + 6.5);
+        const blob = await store.getShotBlob(f.id);
+        let im = null;
+        if (blob) { try { im = await blobToJpeg(blob, 900); } catch (err) { console.warn(err); } }
+        const by = y + capH;
+        doc.setDrawColor(...LINE); doc.setFillColor(248, 249, 251); doc.rect(x, by, cw, boxH, 'FD');
+        if (im) {
+          const k = Math.min((cw - 2) / im.w, (boxH - 2) / im.h);
+          const w = im.w * k, h = im.h * k;
+          doc.addImage(im.data, 'JPEG', x + (cw - w) / 2, by + (boxH - h) / 2, w, h, undefined, 'FAST');
+        } else {
+          font(8); color(MUTED); doc.text('Immagine non disponibile', x + cw / 2, by + boxH / 2, { align: 'center' });
         }
+        col = (col + 1) % 3;
+        if (col === 0) y += cellH;
       }
-      y += 4;
     }
 
     // numeri di pagina
@@ -888,7 +919,7 @@ async function exportPDF() {
     }
 
     const p = $('#flt-period').value || 'tutto';
-    download(`x2d-dmitrii-report-${p}-${todayISO()}.pdf`, doc.output('blob'), 'application/pdf');
+    download(`x2d-dmitrii-report-${p}${opts.images ? '' : '-senza-immagini'}-${todayISO()}.pdf`, doc.output('blob'), 'application/pdf');
   } catch (err) {
     console.error(err);
     alert('PDF non riuscito: ' + (err.message || err));
@@ -1121,7 +1152,8 @@ async function init() {
   // menu "Altro": si chiude toccando fuori o con Esc
   document.addEventListener('click', (e) => { if (!e.target.closest('#more')) closeMore(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMore(); });
-  $('#btn-export-pdf').addEventListener('click', exportPDF);
+  $('#btn-export-pdf').addEventListener('click', () => exportPDF({ images: true }));
+  $('#btn-export-pdf-lite').addEventListener('click', () => exportPDF({ images: false }));
   $('#btn-export-json').addEventListener('click', exportJSON);
   $('#file-import').addEventListener('change', (e) => { if (e.target.files[0]) importJSON(e.target.files[0]); e.target.value = ''; });
   $('#viewer').addEventListener('click', (e) => { if (e.target.id === 'viewer' || e.target.id === 'viewer-img') $('#viewer').close(); });
