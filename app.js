@@ -5,6 +5,7 @@
  * Dati in IndexedDB: movimenti, screenshot (Blob), link progetto.
  * ============================================================ */
 
+const APP_VERSION = '4';
 const DB_NAME = 'x2d-dmitrii';
 const DB_VERSION = 1;
 const MAX_IMG_SIDE = 2000;          // lato massimo dopo il ridimensionamento
@@ -179,6 +180,7 @@ class CloudStore {
 
 function showLogin(sb) {
   const box = $('#login');
+  $('#login-ver').textContent = 'Versione ' + APP_VERSION;
   box.hidden = false;
   offerLocalBackupOnLogin();
   document.body.classList.add('locked');
@@ -194,7 +196,13 @@ function showLogin(sb) {
       });
       btn.disabled = false; btn.textContent = 'Accedi';
       if (error) {
-        $('#login-err').textContent = /invalid/i.test(error.message) ? 'Email o password non corretti.' : 'Errore: ' + error.message;
+        const m = error.message || String(error);
+        $('#login-err').textContent =
+          /invalid login credentials/i.test(m) ? 'Email o password non corretti (oppure l\'utente non esiste in Supabase → Authentication → Users).'
+          : /not confirmed/i.test(m) ? 'Utente non confermato: in Supabase → Authentication → Users apri i tre puntini dell\'utente e scegli "Confirm".'
+          : /api ?key|apikey|jwt/i.test(m) ? 'Il server rifiuta la chiave dell\'app (' + m + '). Avvisa chi ha configurato l\'app.'
+          : /fetch|network|load failed/i.test(m) ? 'Server non raggiungibile: controlla la connessione. Se il problema resta, il progetto Supabase potrebbe essere in pausa.'
+          : 'Errore: ' + m;
         return;
       }
       box.hidden = true;
