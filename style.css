@@ -233,3 +233,9 @@ body.locked > :not(.login):not(script) { display: none !important; }
 }
 tbody tr:focus:not(:focus-visible) { outline: none; }
 tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.login-local { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: .9rem; color: var(--muted); text-align: left; }
+.login-local p { margin: 0 0 10px; }
+.migrate { background: var(--panel); border: 2px solid var(--accent); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; order: 2; }
+.migrate p { margin: 0 0 10px; }
+.migrate .form-actions { flex-wrap: wrap; }

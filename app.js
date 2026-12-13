@@ -180,6 +180,7 @@ class CloudStore {
 function showLogin(sb) {
   const box = $('#login');
   box.hidden = false;
+  offerLocalBackupOnLogin();
   document.body.classList.add('locked');
   $('#login-email').focus();
   return new Promise((resolve) => {
@@ -697,21 +698,111 @@ function exportCSV() {
   download(`x2d-dmitrii-movimenti-${todayISO()}.csv`, '﻿' + [head.join(';'), ...lines].join('\r\n'), 'text/csv;charset=utf-8');
 }
 
+async function backupFile(src, list, links, name) {
+  const out = { app: 'x2d-dmitrii', version: 1, exported: new Date().toISOString(), entries: list, projectLinks: links, shots: {} };
+  for (const id of list.flatMap((e) => e.shots || [])) {
+    const blob = await src.getShotBlob(id);
+    if (blob) out.shots[id] = await blobToDataURL(blob);
+  }
+  download(name, JSON.stringify(out), 'application/json');
+}
+
 async function exportJSON() {
   const btn = $('#btn-export-json');
   btn.disabled = true; btn.textContent = 'Preparo…';
   try {
-    const out = { app: 'x2d-dmitrii', version: 1, exported: new Date().toISOString(), entries, projectLinks, shots: {} };
-    for (const id of entries.flatMap((e) => e.shots || [])) {
-      const blob = await store.getShotBlob(id);
-      if (blob) out.shots[id] = await blobToDataURL(blob);
-    }
-    download(`x2d-dmitrii-backup-${todayISO()}.json`, JSON.stringify(out), 'application/json');
+    await backupFile(store, entries, projectLinks, `x2d-dmitrii-backup-${todayISO()}.json`);
   } catch (err) {
     alert('Backup non riuscito: ' + (err.message || err));
   } finally {
     btn.disabled = false; btn.textContent = 'Backup';
   }
+}
+
+/* ---- Dati salvati sul dispositivo prima del collegamento al server ---- */
+
+async function readLocalData() {
+  try {
+    const ls = new LocalStore();
+    ls.db = await idbOpen();
+    const data = await ls.load();
+    return { ls, ...data };
+  } catch (err) {
+    console.warn('Dati locali non leggibili', err);
+    return null;
+  }
+}
+
+// nella schermata di accesso: permette di scaricare subito un backup dei dati del telefono
+async function offerLocalBackupOnLogin() {
+  const loc = await readLocalData();
+  if (!loc || (!loc.entries.length && !loc.projectLinks.length)) return;
+  const box = $('#login-local');
+  $('#login-local-text').textContent =
+    `Su questo dispositivo ci sono ${loc.entries.length} movimenti salvati prima del collegamento al server. Sono al sicuro: puoi scaricarne un backup anche senza accedere.`;
+  box.hidden = false;
+  $('#login-local-btn').onclick = async () => {
+    const b = $('#login-local-btn');
+    b.disabled = true; b.textContent = 'Preparo…';
+    try {
+      await backupFile(loc.ls, loc.entries, loc.projectLinks, `x2d-dmitrii-backup-telefono-${todayISO()}.json`);
+    } catch (err) {
+      alert('Backup non riuscito: ' + (err.message || err));
+    } finally {
+      b.disabled = false; b.textContent = 'Scarica backup di questo dispositivo';
+    }
+  };
+}
+
+// dopo l'accesso: propone di caricare sul server i dati del telefono (senza cancellare nulla)
+async function offerLocalUpload() {
+  if (localStorage.getItem('x2d-local-uploaded') === '1') return;
+  const loc = await readLocalData();
+  if (!loc) return;
+  const known = new Set(entries.map((e) => e.id));
+  const missing = loc.entries.filter((e) => !known.has(e.id));
+  const knownUrls = new Set(projectLinks.map((l) => l.url));
+  const newLinks = loc.projectLinks.filter((l) => !knownUrls.has(l.url));
+  if (!missing.length && !newLinks.length) return;
+  $('#migrate-text').textContent =
+    `Su questo dispositivo ci sono ${missing.length} movimenti${newLinks.length ? ` e ${newLinks.length} link` : ''} salvati prima del collegamento al server. Vuoi caricarli sul server?`;
+  $('#migrate').hidden = false;
+  $('#migrate-later').onclick = () => { $('#migrate').hidden = true; };
+  $('#migrate-backup').onclick = () => backupFile(loc.ls, loc.entries, loc.projectLinks, `x2d-dmitrii-backup-telefono-${todayISO()}.json`)
+    .catch((err) => alert('Backup non riuscito: ' + (err.message || err)));
+  $('#migrate-go').onclick = async () => {
+    const b = $('#migrate-go');
+    b.disabled = true;
+    let done = 0;
+    try {
+      for (const e of missing) {
+        b.textContent = `Carico ${done + 1} di ${missing.length}…`;
+        const added = [];
+        for (const id of e.shots || []) {
+          const blob = await loc.ls.getShotBlob(id);
+          if (blob) added.push({ id, blob });
+        }
+        const entry = { ...e, shots: added.map((x) => x.id) };
+        await store.saveEntry(entry, added, []);
+        entries.push(entry);
+        done++;
+      }
+      if (newLinks.length) {
+        projectLinks = projectLinks.concat(newLinks);
+        await store.saveProjectLinks(projectLinks);
+      }
+      localStorage.setItem('x2d-local-uploaded', '1');
+      $('#migrate').hidden = true;
+      renderProjectLinks(); renderAll();
+      alert(`Fatto: ${done} movimenti caricati sul server.`);
+    } catch (err) {
+      console.error(err);
+      renderAll();
+      alert(`Caricamento interrotto dopo ${done} movimenti: ${err.message || err}\nRiprova: quelli già caricati non verranno duplicati.`);
+    } finally {
+      b.disabled = false; b.textContent = 'Carica sul server';
+    }
+  };
 }
 
 async function importJSON(file) {
@@ -820,6 +911,7 @@ async function init() {
 
   resetForm();
   await reload();
+  if (store.mode === 'cloud') offerLocalUpload();
 }
 
 init().catch((err) => {

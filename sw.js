@@ -1,7 +1,7 @@
 // Service worker: rende l'app installabile e la apre anche con rete assente o lenta.
 // Strategia "prima la rete": online ricevi sempre l'ultima versione,
 // offline viene usata la copia salvata. I dati (Supabase) non passano di qui.
-const CACHE = 'x2d-v2';
+const CACHE = 'x2d-v3';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'config.js', 'vendor/supabase.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

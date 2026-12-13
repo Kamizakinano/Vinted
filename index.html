@@ -40,6 +40,14 @@
       <div class="card"><span class="label">Margine</span><span class="value" id="sum-margin">–</span></div>
     </section>
     <p class="period-note" id="period-note"></p>
+    <div id="migrate" class="migrate" hidden>
+      <p id="migrate-text"></p>
+      <div class="form-actions">
+        <button type="button" id="migrate-go">Carica sul server</button>
+        <button type="button" id="migrate-backup" class="ghost">Scarica backup</button>
+        <button type="button" id="migrate-later" class="ghost">Più tardi</button>
+      </div>
+    </div>
 
     <div class="grid">
       <section class="panel" aria-labelledby="form-title">
@@ -151,6 +159,10 @@
       <label>Password<input type="password" id="login-pass" autocomplete="current-password" required></label>
       <p id="login-err" class="login-err" role="alert"></p>
       <button type="submit" id="login-btn">Accedi</button>
+      <div id="login-local" class="login-local" hidden>
+        <p id="login-local-text"></p>
+        <button type="button" id="login-local-btn" class="ghost">Scarica backup di questo dispositivo</button>
+      </div>
     </form>
   </section>
 
