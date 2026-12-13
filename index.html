@@ -21,16 +21,21 @@
       <h1>X2D Dmitrii</h1>
       <p class="sub">Registro entrate e costi del progetto</p>
     </div>
-    <div class="top-actions">
-      <button type="button" id="btn-export-pdf" class="ghost" title="Report PDF con screenshot">PDF</button>
-      <button type="button" id="btn-export-csv" class="ghost" title="Tabella per Excel">CSV</button>
-      <button type="button" id="btn-export-json" class="ghost">Backup</button>
-      <label class="ghost file-btn" id="import-label">Ripristina<input type="file" id="file-import" accept="application/json,.json" hidden></label>
-      <span class="user-box" id="user-box" hidden>
-        <span id="user-email" class="user-email"></span>
-        <button type="button" id="btn-logout" class="ghost">Esci</button>
-      </span>
-    </div>
+    <details class="more" id="more">
+      <summary class="ghost more-btn">Altro <span aria-hidden="true">▾</span></summary>
+      <div class="more-menu" role="menu">
+        <button type="button" id="btn-export-pdf" role="menuitem">Esporta PDF<small>Report con note e screenshot</small></button>
+        <button type="button" id="btn-export-csv" role="menuitem">Esporta CSV<small>Tabella per Excel</small></button>
+        <hr>
+        <button type="button" id="btn-export-json" role="menuitem">Backup<small>Salva un file con tutti i dati</small></button>
+        <label class="file-btn" id="import-label" role="menuitem">Ripristina backup<small>Sostituisce i dati con quelli del file</small><input type="file" id="file-import" accept="application/json,.json" hidden></label>
+        <div class="user-box" id="user-box" hidden>
+          <hr>
+          <span id="user-email" class="user-email"></span>
+          <button type="button" id="btn-logout" role="menuitem">Esci</button>
+        </div>
+      </div>
+    </details>
   </header>
 
   <main>

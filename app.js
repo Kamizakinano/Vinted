@@ -5,7 +5,7 @@
  * Dati in IndexedDB: movimenti, screenshot (Blob), link progetto.
  * ============================================================ */
 
-const APP_VERSION = '5';
+const APP_VERSION = '6';
 const DB_NAME = 'x2d-dmitrii';
 const DB_VERSION = 1;
 const MAX_IMG_SIDE = 2000;          // lato massimo dopo il ridimensionamento
@@ -694,6 +694,11 @@ function renderAll() {
 
 /* ---------------- Esporta / importa ---------------- */
 
+function closeMore() {
+  const m = $('#more');
+  if (m && m.open && !m.querySelector(':disabled, .busy')) m.open = false;
+}
+
 /* ---------------- Report PDF ---------------- */
 
 function loadScript(src) {
@@ -743,7 +748,7 @@ async function exportPDF() {
   const list = filtered().slice().sort((a, b) => a.date.localeCompare(b.date) || a.created - b.created);
   if (!list.length) { alert('Nessun movimento da esportare con i filtri attuali.'); return; }
   const btn = $('#btn-export-pdf');
-  const label = btn.textContent;
+  const label = btn.innerHTML;
   btn.disabled = true; btn.textContent = 'Preparo PDF…';
   try {
     await loadScript('vendor/jspdf.umd.min.js');
@@ -888,7 +893,8 @@ async function exportPDF() {
     console.error(err);
     alert('PDF non riuscito: ' + (err.message || err));
   } finally {
-    btn.disabled = false; btn.textContent = label;
+    btn.disabled = false; btn.innerHTML = label;
+    closeMore();
   }
 }
 
@@ -915,13 +921,15 @@ async function backupFile(src, list, links, name) {
 
 async function exportJSON() {
   const btn = $('#btn-export-json');
-  btn.disabled = true; btn.textContent = 'Preparo…';
+  const html = btn.innerHTML;
+  btn.disabled = true; btn.textContent = 'Preparo il backup…';
   try {
     await backupFile(store, entries, projectLinks, `x2d-dmitrii-backup-${todayISO()}.json`);
   } catch (err) {
     alert('Backup non riuscito: ' + (err.message || err));
   } finally {
-    btn.disabled = false; btn.textContent = 'Backup';
+    btn.disabled = false; btn.innerHTML = html;
+    closeMore();
   }
 }
 
@@ -1034,7 +1042,8 @@ async function importJSON(file) {
 
   const used = new Set(clean.flatMap((e) => e.shots));
   const lbl = $('#import-label');
-  lbl.classList.add('busy'); lbl.firstChild.textContent = 'Ripristino…';
+  const lblText = lbl.firstChild.textContent;
+  lbl.classList.add('busy'); lbl.firstChild.textContent = 'Ripristino in corso…';
   try {
     await store.replaceAll(clean, shotRecs.filter((r) => used.has(r.id)), plinks, entries);
   } catch (err) {
@@ -1042,7 +1051,8 @@ async function importJSON(file) {
     alert('Ripristino non riuscito: ' + (err.message || err));
     return;
   } finally {
-    lbl.classList.remove('busy'); lbl.firstChild.textContent = 'Ripristina';
+    lbl.classList.remove('busy'); lbl.firstChild.textContent = lblText;
+    closeMore();
   }
   shotURLs.forEach((u) => URL.revokeObjectURL(u)); shotURLs.clear();
   entries = clean; projectLinks = plinks;
@@ -1107,7 +1117,10 @@ async function init() {
 
   ['#flt-period', '#flt-type', '#flt-cat'].forEach((s) => $(s).addEventListener('change', renderAll));
   $('#flt-q').addEventListener('input', renderAll);
-  $('#btn-export-csv').addEventListener('click', exportCSV);
+  $('#btn-export-csv').addEventListener('click', () => { exportCSV(); closeMore(); });
+  // menu "Altro": si chiude toccando fuori o con Esc
+  document.addEventListener('click', (e) => { if (!e.target.closest('#more')) closeMore(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMore(); });
   $('#btn-export-pdf').addEventListener('click', exportPDF);
   $('#btn-export-json').addEventListener('click', exportJSON);
   $('#file-import').addEventListener('change', (e) => { if (e.target.files[0]) importJSON(e.target.files[0]); e.target.value = ''; });
