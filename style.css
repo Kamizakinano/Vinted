@@ -241,3 +241,4 @@ tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px;
 .migrate .form-actions { flex-wrap: wrap; }
 
 .login-ver { margin: 14px 0 0; font-size: .75rem; color: var(--muted); }
+.top-actions .file-btn { display: inline-flex; align-items: center; justify-content: center; }

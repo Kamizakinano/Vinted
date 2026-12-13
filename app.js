@@ -5,7 +5,7 @@
  * Dati in IndexedDB: movimenti, screenshot (Blob), link progetto.
  * ============================================================ */
 
-const APP_VERSION = '4';
+const APP_VERSION = '5';
 const DB_NAME = 'x2d-dmitrii';
 const DB_VERSION = 1;
 const MAX_IMG_SIDE = 2000;          // lato massimo dopo il ridimensionamento
@@ -694,6 +694,204 @@ function renderAll() {
 
 /* ---------------- Esporta / importa ---------------- */
 
+/* ---------------- Report PDF ---------------- */
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`script[src="${src}"]`)) return resolve();
+    const sc = document.createElement('script');
+    sc.src = src; sc.onload = resolve;
+    sc.onerror = () => reject(new Error('impossibile caricare ' + src));
+    document.head.append(sc);
+  });
+}
+
+// immagine -> JPEG ridimensionato (i PDF accettano bene solo JPEG/PNG)
+function blobToJpeg(blob, maxSide = 1400) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+      g.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      resolve({ data: c.toDataURL('image/jpeg', 0.82), w, h });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('immagine non leggibile')); };
+    img.src = url;
+  });
+}
+
+// i font standard del PDF coprono solo l'alfabeto latino (con accenti ed €)
+const pdfText = (v) => String(v ?? '')
+  .replace(/[   ]/g, ' ')
+  .replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+  .replace(/[–—]/g, '-').replace(/…/g, '...')
+  .replace(/[^\x00-\xFF€]/gu, '');
+
+function periodLabel() {
+  const p = $('#flt-period').value;
+  return p ? (p.length === 4 ? 'Anno ' + p : monthLabel(p).replace(/^./, (c) => c.toUpperCase())) : 'Tutto il periodo';
+}
+
+async function exportPDF() {
+  const list = filtered().slice().sort((a, b) => a.date.localeCompare(b.date) || a.created - b.created);
+  if (!list.length) { alert('Nessun movimento da esportare con i filtri attuali.'); return; }
+  const btn = $('#btn-export-pdf');
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Preparo PDF…';
+  try {
+    await loadScript('vendor/jspdf.umd.min.js');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+    const W = 210, H = 297, M = 15, CW = W - 2 * M, BOTTOM = H - 16;
+    const INK = [28, 34, 48], MUTED = [107, 115, 133], LINE = [222, 226, 234], POS = [18, 128, 92], NEG = [196, 54, 44], ACC = [47, 91, 234];
+    let y = M;
+    const color = (c) => doc.setTextColor(...c);
+    const font = (size, style = 'normal') => { doc.setFont('helvetica', style); doc.setFontSize(size); };
+    const ensure = (h) => { if (y + h > BOTTOM) { doc.addPage(); y = M; } };
+    const lineH = (size) => size * 0.42;
+    const write = (text, size, style, col, x = M, width = CW) => {
+      font(size, style); color(col);
+      const lines = doc.splitTextToSize(pdfText(text), width);
+      for (const ln of lines) { ensure(lineH(size)); doc.text(ln, x, y + lineH(size) * 0.8); y += lineH(size); }
+    };
+
+    // intestazione
+    font(22, 'bold'); color(INK); doc.text('X2D Dmitrii', M, y + 8); y += 11;
+    font(12); color(MUTED); doc.text(pdfText('Report entrate e costi · ' + periodLabel()), M, y + 4); y += 6;
+    const filt = [];
+    if ($('#flt-type').value) filt.push($('#flt-type').value === 'in' ? 'solo entrate' : 'solo costi');
+    if ($('#flt-cat').value) filt.push('categoria ' + $('#flt-cat').value);
+    if ($('#flt-q').value.trim()) filt.push('ricerca "' + $('#flt-q').value.trim() + '"');
+    font(9); doc.text(pdfText(`Creato il ${new Date().toLocaleString('it-IT', { dateStyle: 'long', timeStyle: 'short' })} · ${list.length} movimenti` + (filt.length ? ' · filtri: ' + filt.join(', ') : '')), M, y + 4);
+    y += 10;
+
+    // riepilogo
+    const tin = list.filter((e) => e.type === 'in').reduce((a, e) => a + e.amount, 0);
+    const tout = list.filter((e) => e.type === 'out').reduce((a, e) => a + e.amount, 0);
+    const bal = tin - tout;
+    const boxes = [
+      ['Entrate', fmtMoney(tin), POS], ['Costi', fmtMoney(tout), NEG],
+      ['Saldo', fmtMoney(bal), bal >= 0 ? POS : NEG],
+      ['Margine', tin ? (bal / tin * 100).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' %' : '-', INK],
+    ];
+    const bw = (CW - 3 * 4) / 4;
+    boxes.forEach(([lab, val, col], i) => {
+      const x = M + i * (bw + 4);
+      doc.setDrawColor(...LINE); doc.setFillColor(248, 249, 251); doc.roundedRect(x, y, bw, 18, 2, 2, 'FD');
+      font(8); color(MUTED); doc.text(lab, x + 3, y + 6);
+      font(12, 'bold'); color(col); doc.text(pdfText(val), x + 3, y + 13.5);
+    });
+    y += 25;
+
+    // costi ed entrate per categoria
+    const byCat = (type) => {
+      const m = new Map();
+      list.filter((e) => e.type === type).forEach((e) => m.set(e.cat || 'Senza categoria', (m.get(e.cat || 'Senza categoria') || 0) + e.amount));
+      return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    };
+    for (const [title, type, col] of [['Costi per categoria', 'out', NEG], ['Entrate per categoria', 'in', POS]]) {
+      const rows = byCat(type);
+      if (!rows.length) continue;
+      ensure(12);
+      font(11, 'bold'); color(INK); doc.text(title, M, y + 4); y += 7;
+      const max = rows[0][1];
+      for (const [name, v] of rows) {
+        ensure(6);
+        font(9); color(INK); doc.text(pdfText(doc.splitTextToSize(pdfText(name), 45)[0]), M, y + 3.5);
+        doc.setFillColor(...LINE); doc.rect(M + 48, y + 1, 100, 3, 'F');
+        doc.setFillColor(...col); doc.rect(M + 48, y + 1, Math.max(0.5, 100 * v / max), 3, 'F');
+        color(MUTED); doc.text(pdfText(fmtMoney(v)), W - M, y + 3.5, { align: 'right' });
+        y += 6;
+      }
+      y += 4;
+    }
+
+    // movimenti
+    ensure(14);
+    font(14, 'bold'); color(INK); doc.text(`Movimenti (${list.length})`, M, y + 5); y += 9;
+
+    let n = 0;
+    for (const e of list) {
+      n++;
+      btn.textContent = `PDF ${n}/${list.length}…`;
+      // screenshot caricati prima, per tenere il titolo sulla stessa pagina della prima riga di immagini
+      const imgs = [];
+      for (const id of e.shots || []) {
+        const blob = await store.getShotBlob(id);
+        if (!blob) continue;
+        try { imgs.push(await blobToJpeg(blob)); } catch (err) { console.warn(err); }
+      }
+      const gap = 5, colW = imgs.length === 1 ? CW * 0.62 : (CW - gap) / 2, maxH = 120;
+      const fit = (im) => {
+        let w = colW, h = colW * im.h / im.w;
+        if (h > maxH) { h = maxH; w = maxH * im.w / im.h; }
+        return { ...im, pw: w, ph: h };
+      };
+      const firstRowH = imgs.length ? Math.max(...imgs.slice(0, 2).map((im) => fit(im).ph)) : 0;
+      const noteH = e.note ? Math.min(40, doc.splitTextToSize(pdfText(e.note), CW).length * lineH(10)) : 0;
+      ensure(Math.min(BOTTOM - M, 24 + noteH + (e.links || []).length * 4.5 + (firstRowH ? firstRowH + 3 : 0)));
+      doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(M, y, W - M, y); y += 4;
+      const col = e.type === 'in' ? POS : NEG;
+      font(9); color(MUTED);
+      doc.text(pdfText(`${fmtDate(e.date)} · ${e.type === 'in' ? 'Entrata' : 'Costo'}${e.cat ? ' · ' + e.cat : ''}`), M, y + 3);
+      font(13, 'bold'); color(col);
+      doc.text(pdfText((e.type === 'in' ? '+ ' : '- ') + fmtMoney(e.amount)), W - M, y + 4, { align: 'right' });
+      y += 5;
+      write(e.desc, 12, 'bold', INK, M, CW - 45);
+      y += 1;
+      if (e.note) { write(e.note, 10, 'normal', INK); y += 1; }
+      for (const l of e.links || []) {
+        const txt = pdfText((l.label ? l.label + ': ' : '') + l.url);
+        font(9); color(ACC);
+        const ln = doc.splitTextToSize(txt, CW)[0];
+        ensure(5);
+        doc.textWithLink(ln, M, y + 3.4, { url: l.url });
+        y += 4.5;
+      }
+      // screenshot: due per riga, proporzioni rispettate
+      if (imgs.length) {
+        y += 2;
+        for (let i = 0; i < imgs.length; i += 2) {
+          const row = imgs.slice(i, i + 2).map(fit);
+          const rh = Math.max(...row.map((r) => r.ph));
+          ensure(rh + 3);
+          row.forEach((r, j) => {
+            const x = M + j * (colW + gap);
+            doc.addImage(r.data, 'JPEG', x, y, r.pw, r.ph, undefined, 'FAST');
+            doc.setDrawColor(...LINE); doc.rect(x, y, r.pw, r.ph);
+          });
+          y += rh + 3;
+        }
+      }
+      y += 4;
+    }
+
+    // numeri di pagina
+    const pages = doc.getNumberOfPages();
+    for (let i = 1; i <= pages; i++) {
+      doc.setPage(i);
+      font(8); color(MUTED);
+      doc.text(pdfText('X2D Dmitrii · ' + periodLabel()), M, H - 8);
+      doc.text(`Pagina ${i} di ${pages}`, W - M, H - 8, { align: 'right' });
+    }
+
+    const p = $('#flt-period').value || 'tutto';
+    download(`x2d-dmitrii-report-${p}-${todayISO()}.pdf`, doc.output('blob'), 'application/pdf');
+  } catch (err) {
+    console.error(err);
+    alert('PDF non riuscito: ' + (err.message || err));
+  } finally {
+    btn.disabled = false; btn.textContent = label;
+  }
+}
+
 function exportCSV() {
   const list = filtered();
   const esc = (v) => { const s = String(v ?? ''); return /[";\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -910,6 +1108,7 @@ async function init() {
   ['#flt-period', '#flt-type', '#flt-cat'].forEach((s) => $(s).addEventListener('change', renderAll));
   $('#flt-q').addEventListener('input', renderAll);
   $('#btn-export-csv').addEventListener('click', exportCSV);
+  $('#btn-export-pdf').addEventListener('click', exportPDF);
   $('#btn-export-json').addEventListener('click', exportJSON);
   $('#file-import').addEventListener('change', (e) => { if (e.target.files[0]) importJSON(e.target.files[0]); e.target.value = ''; });
   $('#viewer').addEventListener('click', (e) => { if (e.target.id === 'viewer' || e.target.id === 'viewer-img') $('#viewer').close(); });
